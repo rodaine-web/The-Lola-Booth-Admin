@@ -7,3 +7,6 @@ export const KEEPSAKES_DIGITAL_TAX_CHOICES=Object.freeze({
  txcd_10501000:'Digital Photographs/Images - downloaded - non subscription - with permanent rights'
 });
 export const KEEPSAKES_DEFERRED_PRODUCTS=Object.freeze(['postcard','premium-acrylic','photo-book','metal-print']);
+
+// Owner confirmed paid photo-editing service on 2026-11-28.
+export const KEEPSAKES_APPROVED_DIGITAL_TAX_CODE='txcd_20051002';

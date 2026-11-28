@@ -22,11 +22,15 @@
     "shippoLiveCredential": "missing on API and worker",
     "publishedGalleries": 2,
     "galleryCommerceConfigured": 0,
-    "approvedPhotoSourceMappings": 0
+    "approvedPhotoSourceMappings": 0,
+    "digitalTaxCategory": {
+      "code": "txcd_20051002",
+      "name": "Digital Image Modification Service (Excl. Restoration) - For Digital Images",
+      "ownerConfirmed": "2026-11-28"
+    }
   },
   "requiredBeforeActivation": [
     "Shippo live token and verified live rates on API and worker",
-    "Owner confirmation of digital editing versus permanent photograph tax category",
     "Production release PR reviewed and explicitly approved",
     "Production routing, origins, credentials and existing Website configuration preserved",
     "Migrations 094 through 105 rehearsed and applied without staging orders or customer data imports",
