@@ -30,7 +30,7 @@ export const galleryOrigins = {
 };
 
 export function galleryOriginAllowed(environment, origin, path) {
-  if(environment==='staging'&&origin===STAGING_SHOP_ORIGIN)return path==='/api/keepsakes'||path.startsWith('/api/keepsakes/');
+  if((environment==='staging'&&origin===STAGING_SHOP_ORIGIN)||(environment==='production'&&origin==='https://shop.thelolabooth.com'))return path==='/api/keepsakes'||path.startsWith('/api/keepsakes/');
   return Boolean(galleryOrigins[environment] && origin === galleryOrigins[environment]
     && (path === '/api/gallery' || path.startsWith('/api/gallery/')
       || path === '/api/keepsakes' || path.startsWith('/api/keepsakes/')));

@@ -1,3 +1,4 @@
+import {keepsakesEnabled,keepsakesDiscoveryEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
 import {allocateKeepsakesDiscount,itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
 import {refundedOrderHold,remainingItemUnits} from '../../../shared/keepsakes-refunds.js';
@@ -23,12 +24,12 @@ import {standardPostcardBack} from './keepsakes-postcard-template.js';
 
 export const keepsakesHash=value=>crypto.createHash('sha256').update(Buffer.isBuffer(value)?value:String(value)).digest('hex');
 export function keepsakesSnapshot(snapshot){return {...snapshot,items:snapshot.items.map(item=>{const {recipientsCiphertext,...rest}=item;const privateData=recipientsCiphertext?decryptSecretJson(recipientsCiphertext):{};return {...rest,shippingAddress:privateData.shippingAddress||item.shippingAddress,recipients:privateData.recipients||item.recipients||[],returnAddress:privateData.returnAddress||item.returnAddress};})};}
-export function assertKeepsakes(){if(!keepsakesStaging())throw new AppError('Keepsakes is available in staging only.',404,'KEEPSAKES_DISABLED');}
+export function assertKeepsakes(){if(!keepsakesDiscoveryEnabled())throw new AppError('Keepsakes ordering is unavailable.',404,'KEEPSAKES_DISABLED');}
 const unavailable=()=>new AppError('This photo or order is unavailable.',404,'KEEPSAKES_UNAVAILABLE');
 export const stripeHeaders=()=>({Authorization:`Bearer ${process.env.STRIPE_SECRET_KEY}`,'Stripe-Version':'2026-08-26.dahlia'});
 export async function keepsakesStripe(path,body,key,request=fetch){
  assertKeepsakes();
- if(stripeConfiguration().mode!=='TEST'||!stripeConfiguration().enabled)throw new AppError('Stripe test payments are not configured.',409,'KEEPSAKES_STRIPE_NOT_READY');
+ if(!keepsakesEnabled()||stripeConfiguration().mode!==keepsakesMode()||!stripeConfiguration().enabled)throw new AppError('Stripe payments are not configured for this environment.',409,'KEEPSAKES_STRIPE_NOT_READY');
  const response=await request(`https://api.stripe.com/v1/${path}`,{method:body?'POST':'GET',headers:{...stripeHeaders(),...(body?{'Content-Type':'application/x-www-form-urlencoded'}:{}),...(key?{'Idempotency-Key':key}:{})},body:body?new URLSearchParams(body):undefined,signal:AbortSignal.timeout(20000),redirect:'error'});
  const result=await response.json();
  if(!response.ok)throw new AppError('Stripe could not complete this request. Check the integration configuration.',502,'KEEPSAKES_STRIPE_ERROR');
@@ -36,8 +37,8 @@ export async function keepsakesStripe(path,body,key,request=fetch){
 }
 export function keepsakesReadiness(){
  const stripe=stripeConfiguration();
- const checkout=keepsakesStaging()&&process.env.KEEPSAKES_CHECKOUT_ENABLED==='true'&&process.env.KEEPSAKES_FULFILLMENT_ENABLED==='true'&&stripe.enabled&&stripe.mode==='TEST'&&stripe.webhookConfigured&&process.env.KEEPSAKES_TAX_REVIEWED==='true';
- return {checkout,stripe:stripe.readiness,prodigi:prodigiStatus(),mode:'SANDBOX',fulfillmentEnabled:process.env.KEEPSAKES_FULFILLMENT_ENABLED==='true',notificationsConfigured:Boolean(process.env.KEEPSAKES_TEST_EMAIL_ALLOWLIST),message:checkout?'Test checkout is available. No live orders.':'Shopping preview: test checkout awaits payment, tax and fulfillment configuration.'};
+ const checkout=keepsakesEnabled()&&process.env.KEEPSAKES_CHECKOUT_ENABLED==='true'&&process.env.KEEPSAKES_FULFILLMENT_ENABLED==='true'&&stripe.enabled&&stripe.mode===keepsakesMode()&&stripe.webhookConfigured&&process.env.KEEPSAKES_TAX_REVIEWED==='true'&&(keepsakesMode()==='TEST'||process.env.KEEPSAKES_LIVE_EMAILS_ENABLED==='true');
+ return {checkout,stripe:stripe.readiness,prodigi:prodigiStatus(),mode:keepsakesMode()==='LIVE'?'LIVE':'SANDBOX',fulfillmentEnabled:process.env.KEEPSAKES_FULFILLMENT_ENABLED==='true',notificationsConfigured:keepsakesMode()==='LIVE'?process.env.KEEPSAKES_LIVE_EMAILS_ENABLED==='true':Boolean(process.env.KEEPSAKES_TEST_EMAIL_ALLOWLIST),message:checkout?(keepsakesMode()==='LIVE'?'Checkout is available.':'Test checkout is available. No live orders.'):'Checkout awaits payment, tax and fulfillment configuration.'};
 }
 export async function keepsakesScope(type,token){
  assertKeepsakes();
@@ -75,7 +76,7 @@ export async function availableProducts(scope){
  const settings=scope.settingsByAlbum?{enabled:[...scope.settingsByAlbum.values()].some(s=>s.enabled),originalSales:true,brandedMerchandise:true,productIds:[...new Set([...scope.settingsByAlbum.values()].flatMap(s=>s.enabled?s.productIds:[]))]}:await keepsakesSettings(scope.albumId);
  if(!settings.enabled)return {settings,products:[]};
  const products=(await query('SELECT * FROM keepsakes_products WHERE active AND verified AND retired_at IS NULL AND id=ANY($1::uuid[]) ORDER BY title',[settings.productIds])).rows;
- return {settings,products:products.filter(p=>p.provider==='DIGITAL_EDIT'?scope.assets.some(a=>a.digital_eligible):p.provider==='DIGITAL'?settings.originalSales&&scope.assets.some(a=>a.digital_eligible&&!a.included):scope.assets.some(a=>a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)))};
+ return {settings,products:products.filter(p=>keepsakesProviderAllowed(p.provider)).filter(p=>p.provider==='DIGITAL_EDIT'?scope.assets.some(a=>a.digital_eligible):p.provider==='DIGITAL'?settings.originalSales&&scope.assets.some(a=>a.digital_eligible&&!a.included):scope.assets.some(a=>a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)))};
 }
 export async function keepsakesView(type,token){
  const scope=await keepsakesScope(type,token),{settings,products}=await availableProducts(scope);
@@ -109,6 +110,7 @@ export async function quoteKeepsakes(type,token,input){
  for(const item of cart.items){
   const product=products.find(p=>p.id===item.productId),variant=product?.variants.find(v=>v.id===item.variantId);
   if(!product||!variant){const current=(await query('SELECT catalogue_key,title,active,verified FROM keepsakes_products WHERE id=$1',[item.productId])).rows[0];const label=keepsakesCoreProduct(current?.catalogue_key)?.title||current?.title||'This keepsake';throw new AppError(`${label}: ${product&&!variant?'the selected style changed. Edit this item and choose a current style.':current?.active&&current?.verified?'ordering is not enabled for these Gallery photos. Choose an eligible photo or remove this item.':'ordering is currently unavailable. Remove this item to continue with the rest of your cart.'}`,409,'KEEPSAKES_PRODUCT_UNAVAILABLE');}
+  if(!keepsakesProviderAllowed(product.provider))throw new AppError('This product is coming soon.',409,'KEEPSAKES_CONFIGURATION_PENDING');
   const assets=item.assetIds.map(id=>scope.assets.find(a=>a.id===id));
   if(assets.some(a=>!a||a.allowedProductIds&&!a.allowedProductIds.includes(product.id)))throw unavailable();
   if(new Set(item.assetIds).size!==item.assetIds.length)throw new AppError('Select each photo once per item.',422,'KEEPSAKES_ASSET_DUPLICATE');
@@ -252,10 +254,11 @@ export async function checkoutKeepsakes(type,token,quoteId,{proofReviewed=false,
   if(existing)return existing;
   const statusToken=crypto.randomBytes(32).toString('base64url'),contact=decryptSecretJson(quote.contact_ciphertext);
   const snapshot={...quote.snapshot,...(proofReviewed?{proofReviewedAt:new Date().toISOString(),...(printApprovalRequired?{printApproval:{version:PRINT_REVIEW_VERSION,statement:PRINT_REVIEW_STATEMENT,acceptedAt:new Date().toISOString()}}:{})}:{})};
-  existing=(await query(`INSERT INTO keepsakes_orders(quote_id,album_id,token_hash,contact_ciphertext,snapshot,subtotal_cents,shipping_cents,tax_cents,total_cents)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[quote.id,quote.album_id,keepsakesHash(statusToken),encryptSecretJson({...contact,statusToken}),snapshot,quote.subtotal_cents,quote.shipping_cents,quote.tax_cents,quote.total_cents])).rows[0];
+  existing=(await query(`INSERT INTO keepsakes_orders(quote_id,album_id,token_hash,contact_ciphertext,snapshot,subtotal_cents,shipping_cents,tax_cents,total_cents,mode)
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[quote.id,quote.album_id,keepsakesHash(statusToken),encryptSecretJson({...contact,statusToken}),snapshot,quote.subtotal_cents,quote.shipping_cents,quote.tax_cents,quote.total_cents,keepsakesMode()])).rows[0];
   return existing;
  });
+ if(order.mode!==keepsakesMode())throw unavailable();
  if(order.checkout_url)return {url:order.checkout_url};
  const contact=decryptSecretJson(order.contact_ciphertext),origin=(process.env.GALLERY_PUBLIC_ORIGIN||process.env.CLIENT_ORIGIN||'http://localhost:5173').replace(/\/$/,'');
  const body={mode:'payment',customer_email:contact.email,success_url:`${origin}/keepsakes/orders/${contact.statusToken}`,cancel_url:type==='session'?`${(process.env.SHOP_PUBLIC_ORIGIN||origin).replace(/\/$/,'')}/shop/cart`:`${origin}/keepsakes/${type}/${token}`,'metadata[keepsakes_order_id]':order.id,'payment_intent_data[metadata][keepsakes_order_id]':order.id,'billing_address_collection':'required','line_items[0][price_data][currency]':'usd','line_items[0][price_data][product_data][name]':'The Lola Keepsakes — configured order (including shipping and calculated tax)','line_items[0][price_data][unit_amount]':String(order.total_cents),'line_items[0][quantity]':'1',expires_at:String(Math.floor(Date.now()/1000)+1800)};
@@ -266,7 +269,7 @@ export async function checkoutKeepsakes(type,token,quoteId,{proofReviewed=false,
   order.snapshot.items.forEach((item,index)=>{body[`line_items[${index}][price_data][currency]`]='usd';body[`line_items[${index}][price_data][product_data][name]`]=item.product.title;body[`line_items[${index}][price_data][product_data][tax_code]`]=item.product.taxCode;body[`line_items[${index}][price_data][tax_behavior]`]='exclusive';body[`line_items[${index}][price_data][unit_amount]`]=String(itemNetCents(item));body[`line_items[${index}][quantity]`]='1';});
  }
  const session=await keepsakesStripe('checkout/sessions',body,`keepsakes:${order.id}`);
- if(!session.id||!session.url||session.livemode!==false)throw new AppError('Stripe returned an invalid test checkout.',502,'KEEPSAKES_CHECKOUT_INVALID');
+ if(!session.id||!session.url||session.livemode!==(order.mode==='LIVE'))throw new AppError('Stripe returned checkout for the wrong environment.',502,'KEEPSAKES_CHECKOUT_INVALID');
  await query('UPDATE keepsakes_orders SET stripe_session_id=$2,checkout_url=$3,updated_at=now() WHERE id=$1',[order.id,session.id,session.url]);
  return {url:session.url};
 }
@@ -274,7 +277,7 @@ export async function keepsakesOrderForToken(token){
  assertKeepsakes();
  if(!/^[-\w]{43}$/.test(token||''))throw unavailable();
  const order=(await query('SELECT * FROM keepsakes_orders WHERE token_hash=$1',[keepsakesHash(token)])).rows[0];
- if(!order)throw unavailable();return order;
+ if(!order||order.mode!==keepsakesMode())throw unavailable();return order;
 }
 export async function keepsakesOrderView(token){
  const order=await keepsakesOrderForToken(token);
@@ -283,7 +286,7 @@ export async function keepsakesOrderView(token){
  const edits=(await query('SELECT e.id,e.deliverable,e.expires_at FROM keepsakes_edit_outputs e JOIN keepsakes_fulfillments f ON f.id=e.fulfillment_id WHERE f.order_id=$1 AND e.revoked_at IS NULL AND e.expires_at>now()',[order.id])).rows;
  if(order.paid_at&&!refundedOrderHold(order))downloads.push(...edits.map(e=>({...e,filename:`Edited ${e.deliverable.toLowerCase()}`,url:`/api/keepsakes/orders/${token}/edited/${e.id}`})));
  const snapshot=keepsakesSnapshot(order.snapshot);
- return {id:order.id,quoteId:order.quote_id,status:order.status,mode:'TEST',discountCode:order.snapshot.discount?.code||null,discountCents:order.snapshot.discount?.cents||0,subtotalCents:order.subtotal_cents,shippingCents:order.shipping_cents,taxCents:order.tax_cents,totalCents:order.total_cents,refundedCents:order.refunded_cents,currency:order.currency,createdAt:order.created_at,paidAt:order.paid_at,items:snapshot.items.map((i,index)=>{
+ return {id:order.id,quoteId:order.quote_id,status:order.status,mode:order.mode,discountCode:order.snapshot.discount?.code||null,discountCents:order.snapshot.discount?.cents||0,subtotalCents:order.subtotal_cents,shippingCents:order.shipping_cents,taxCents:order.tax_cents,totalCents:order.total_cents,refundedCents:order.refunded_cents,currency:order.currency,createdAt:order.created_at,paidAt:order.paid_at,items:snapshot.items.map((i,index)=>{
   const jobs=fulfillments.filter(f=>f.item_index===index),tracking=jobs.flatMap(f=>f.tracking||[]);
   return {id:`${order.id}:${index}`,recipients:i.product.provider==='LOB'?i.recipients.map((r,n)=>({...r,status:jobs.find(j=>j.recipient_index===n)?.status||'QUEUED'})):[],category:i.product.category,provider:i.product.provider,variant:i.variant,customization:i.customization,amountCents:itemNetCents(i),cancelledQuantity:i.cancelledUnits||0,remainingQuantity:remainingItemUnits(i),previewUrl:order.paid_at&&!refundedOrderHold(order)&&remainingItemUnits(i)>0?`/api/keepsakes/orders/${token}/items/${index}/preview`:null,title:i.product.title,quantity:i.units,photos:i.assets.map(a=>a.label),status:jobs.some(f=>f.status==='REQUIRES_REVIEW')?'REQUIRES_REVIEW':jobs.length&&jobs.every(f=>f.status==='COMPLETE')?'COMPLETE':jobs[0]?.status||order.status,trackingUrl:tracking.find(t=>t.trackingUrl)?.trackingUrl,estimatedDelivery:tracking.find(t=>t.expectedDelivery)?.expectedDelivery,failureReason:jobs.find(f=>f.last_error)?.last_error};
  }),fulfillments,downloads};
@@ -305,11 +308,11 @@ export async function keepsakesDownload(token,id){
 // Called exclusively after the existing Stripe signature/account/event ledger checks.
 export async function handleKeepsakesStripeEvent(event){
  const object=event.data?.object||{},orderId=object.metadata?.keepsakes_order_id;
- let order=orderId?(await query('SELECT id FROM keepsakes_orders WHERE id=$1',[orderId])).rows[0]:null;
- if(!order&&object.payment_intent)order=(await query('SELECT id FROM keepsakes_orders WHERE stripe_payment_intent=$1',[object.payment_intent])).rows[0];
+ let order=orderId?(await query('SELECT id,mode FROM keepsakes_orders WHERE id=$1',[orderId])).rows[0]:null;
+ if(!order&&object.payment_intent)order=(await query('SELECT id,mode FROM keepsakes_orders WHERE stripe_payment_intent=$1',[object.payment_intent])).rows[0];
  if(!order&&!orderId)return false;
  assertKeepsakes();
- if(event.livemode!==false||!order)throw new AppError('Keepsakes accepts matching test orders only.',409,'KEEPSAKES_EVENT_INVALID');
+ if(!order||order.mode!==keepsakesMode()||event.livemode!==(order.mode==='LIVE'))throw new AppError('Keepsakes requires a matching order and payment environment.',409,'KEEPSAKES_EVENT_INVALID');
  await transaction(async()=>{
   await lockKeepsakesOrder(order.id);
   const row=(await query('SELECT * FROM keepsakes_orders WHERE id=$1 FOR UPDATE',[order.id])).rows[0];

@@ -1,4 +1,4 @@
-import {isStagingShopHost} from '../shared/keepsakes-host.js';
+import {isKeepsakesShopHost} from '../shared/keepsakes-host.js';
 // ppar-client-profile-parity-v1
 import { GALLERY_ENABLED } from "./utils/features.js";
 import DataReview from "./pages/DataReview.jsx";
@@ -88,14 +88,14 @@ const PublicContract = lazy(() => import("./pages/PublicContract.jsx"));
 function LegacyKeepsakesRedirect(){const location=useLocation();return <Navigate to={`/sales/keepsakes${location.search}${location.hash}`} replace/>;}
 
 export default function App() {
-  if(window.location.hostname==='staginggallery.thelolabooth.com'&&(window.location.pathname==='/'||window.location.pathname==='/find-photos'||window.location.pathname.startsWith('/photos/')||window.location.pathname==='/gallery'||window.location.pathname.startsWith('/gallery/')))return <Suspense fallback={<main className="boot-screen">Opening your gallery…</main>}><Routes>
+  if((window.location.hostname==='staginggallery.thelolabooth.com'||window.location.hostname==='gallery.thelolabooth.com'&&import.meta.env.VITE_KEEPSAKES_ENABLED==='true')&&(window.location.pathname==='/'||window.location.pathname==='/find-photos'||window.location.pathname.startsWith('/photos/')||window.location.pathname==='/gallery'||window.location.pathname.startsWith('/gallery/')))return <Suspense fallback={<main className="boot-screen">Opening your gallery…</main>}><Routes>
    {['/','/find-photos','/photos/check-email','/photos/access','/photos/memories','/photos/transfer','/photos/phone-access','/photos/verify-email'].map(path=><Route key={path} path={path} element={<GalleryHome/>}/>)}
    <Route path="/gallery" element={<PublicGallery/>}/><Route path="/gallery/:type/:token" element={<PublicGallery/>}/>
    <Route path="/keepsakes/:type/:token" element={<Keepsakes/>}/><Route path="/keepsakes/orders/:orderToken" element={<Keepsakes/>}/>
    <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes></Suspense>;
-  if(isStagingShopHost(window.location.hostname))return <Suspense fallback={<main className="boot-screen">Opening The Lola Keepsakes…</main>}><Routes>
-    {import.meta.env.VITE_APP_ENV !== 'production' && <>
+  if(isKeepsakesShopHost(window.location.hostname)&&(import.meta.env.VITE_APP_ENV!=='production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false'))return <Suspense fallback={<main className="boot-screen">Opening The Lola Keepsakes…</main>}><Routes>
+    {(import.meta.env.VITE_APP_ENV !== 'production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false') && <>
       <Route path="/shop" element={<KeepsakesShop/>}/>
       <Route path="/shop/bulk" element={<KeepsakesShop/>}/>
         <Route path="/shop/cart" element={<KeepsakesShop/>}/>
@@ -137,7 +137,7 @@ export default function App() {
       {GALLERY_ENABLED && <><Route path="/gallery" element={<PublicGallery />} />
       <Route path="/gallery/:type/:token" element={<PublicGallery />} /></>}
       <Route path="/delivery/:token" element={<PublicDelivery />} />
-      {import.meta.env.VITE_APP_ENV !== 'production' && <>
+      {(import.meta.env.VITE_APP_ENV !== 'production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false') && <>
         <Route path="/shop" element={<KeepsakesShop/>}/>
         <Route path="/shop/bulk" element={<KeepsakesShop/>}/>
         <Route path="/shop/cart" element={<KeepsakesShop/>}/>
