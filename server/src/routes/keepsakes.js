@@ -10,6 +10,7 @@ import * as books from '../services/keepsakes-book-service.js';
 import {stationProposalQuote} from '../services/keepsake-station-proposal-service.js';
 import {stationPolicyAdmin,saveStationPolicy,previewStationPolicy,publishStationPolicy} from '../services/keepsake-station-policy-service.js';
 import * as photoAccess from '../services/keepsakes-photo-access-service.js';
+import {manualShipOrder,confirmManualDelivery} from '../services/keepsakes-manual-shipping-service.js';
 import {keepsakesCoreCatalogue,saveCoreCataloguePrice,configureCoreRetail} from '../services/keepsakes-core-catalogue-service.js';
 import {AppError} from '../utils/errors.js';
 import {Router,raw} from 'express';
@@ -93,6 +94,8 @@ keepsakesAdminRouter.get('/discounts',wrap(r=>discounts.listKeepsakesDiscounts(r
 keepsakesAdminRouter.post('/discounts',requirePermission('write:integrations'),wrap(r=>discounts.createKeepsakesDiscount(r.body,r.user)));
 keepsakesAdminRouter.put('/discounts/:id',requirePermission('write:integrations'),wrap(r=>discounts.toggleKeepsakesDiscount(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.get('/shipping',wrap(r=>shipping.shippingAdmin(r.user)));
+keepsakesAdminRouter.post('/shipping/orders/:id/manual',requirePermission('write:operations'),wrap(r=>manualShipOrder(id.parse(r.params.id),r.body,r.user)));
+keepsakesAdminRouter.post('/shipping/orders/:id/manual/delivered',requirePermission('write:operations'),wrap(r=>confirmManualDelivery(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.get('/shipping/orders',wrap(r=>shipping.shippingOrders(r.user)));
 keepsakesAdminRouter.put('/shipping',requirePermission('write:integrations'),wrap(r=>shipping.saveShipping(r.body,r.user)));
 keepsakesAdminRouter.post('/shipping/orders/:id/package',requirePermission('write:operations'),wrap(r=>shipping.saveOrderPackage(id.parse(r.params.id),r.body,r.user)));

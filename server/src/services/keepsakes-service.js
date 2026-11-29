@@ -232,7 +232,7 @@ export async function checkoutKeepsakes(type,token,quoteId,{proofReviewed=false,
   if(quote.snapshot.items.some(item=>!['DIGITAL','DIGITAL_EDIT'].includes(item.product.provider))&&!proofReviewed)throw new AppError('Review the print layouts and recipient details before checkout.',422,'KEEPSAKES_PROOF_REVIEW_REQUIRED');
   const printApprovalRequired=quote.snapshot.items.some(i=>i.printReviewPolicy);
   if(printApprovalRequired&&(!proofReviewed||printApprovalVersion!==PRINT_REVIEW_VERSION))throw new AppError('Review and accept the current print-size, crop and image-quality confirmation before checkout.',422,'KEEPSAKES_PRINT_APPROVAL_REQUIRED');
-  if(quote.snapshot.shipping?.provider==='SHIPPO'&&(await shippingConfig()).version!==quote.snapshot.shipping.configVersion)throw new AppError('Shipping settings changed. Refresh your cart total.',409,'KEEPSAKES_QUOTE_CHANGED');
+  if(['SHIPPO','ADMIN_REFERENCE'].includes(quote.snapshot.shipping?.provider)&&(await shippingConfig()).version!==quote.snapshot.shipping.configVersion)throw new AppError('Shipping settings changed. Refresh your cart total.',409,'KEEPSAKES_QUOTE_CHANGED');
   const {settings,products}=await availableProducts(scope);
   if(type==='session'){
    for(const i of quote.snapshot.items){
