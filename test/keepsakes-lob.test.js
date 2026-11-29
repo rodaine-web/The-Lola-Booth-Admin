@@ -118,10 +118,11 @@ test('reconciliation uses only the persisted postcard ID and returns raw test st
 });
 
 test('all five bundled message fonts render distinctly with the selected ink, and arbitrary styles are rejected', async () => {
-  const {POSTCARD_FONTS}=await import('../shared/postcard-message-styles.js');
+  const {POSTCARD_FONTS,POSTCARD_EDITOR_FONTS}=await import('../shared/postcard-message-styles.js');
+  assert.equal(POSTCARD_EDITOR_FONTS.length,5);assert.ok(POSTCARD_FONTS.some(f=>f.id==='typewriter'),'Historical typewriter orders remain renderable');
   const {createHash}=await import('node:crypto');
   const input=await back(), hashes=new Set();
-  for(const font of POSTCARD_FONTS){
+  for(const font of POSTCARD_EDITOR_FONTS){
     const rendered=await renderKeepsakesPostcardBack({bytes:input,message:'A favorite memory, with love.',messageZone:zone,messageFont:font.id,messageColor:'#17365d'});
     hashes.add(createHash('sha256').update(rendered).digest('hex'));
     const pixels=await sharp(rendered).extract({left:zone.x,top:zone.y,width:zone.width,height:zone.height}).removeAlpha().raw().toBuffer();
@@ -149,4 +150,12 @@ test('standard postcard themes artwork only, preserves its working QR and mailin
  await assert.rejects(renderKeepsakesPostcardBack({bytes,backTemplate:STANDARD_POSTCARD_TEMPLATE,message:'Too long\n'.repeat(12)}),{code:'MESSAGE_ZONE_REQUIRED'});
  const changed=await image(1875,1275,'#dddddd');
  await assert.rejects(renderKeepsakesPostcardBack({bytes:changed,backTemplate:STANDARD_POSTCARD_TEMPLATE,message:'Hello'}),{code:'KEEPSAKES_TEMPLATE_INVALID'});
+});
+
+test('photographic postcard uploads use lossless adaptive PNG encoding without changing print pixels',async()=>{
+ const raw=Buffer.alloc(1875*1275*3);let seed=42;
+ for(let i=0;i<raw.length;i+=3){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const value=((seed>>>24)%16)+Math.floor(i/3)%200;raw[i]=value;raw[i+1]=value;raw[i+2]=value;}
+ const front=await sharp(raw,{raw:{width:1875,height:1275,channels:3}}).png().toBuffer();let uploads;
+ await sendKeepsakesLob({idempotencyKey:'keepsakes:photo-upload',front,back:await back(),to:address,from:address},async(url,options)=>{uploads=options.body;return {ok:true,json:async()=>({id:'psc_syntheticPhoto',status:'processed'})};},config);
+ const bytes=Buffer.from(await uploads.get('front').arrayBuffer());assert.ok(bytes.length+uploads.get('back').size<=4_800_000);assert.ok((await bytesOf(bytes)).equals(raw),'Lossless encoding preserves every approved print pixel');
 });

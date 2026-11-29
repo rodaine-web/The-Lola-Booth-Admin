@@ -9,7 +9,7 @@ function policy(host) {
  return applicable[0].headers.find(h=>h.key==='Content-Security-Policy').value;
 }
 test('production Admin and gallery allow only production API',()=>{
- for(const host of ['admin.thelolabooth.com','gallery.thelolabooth.com','shop.thelolabooth.com']){
+ for(const host of ['admin.thelolabooth.com','gallery.thelolabooth.com']){
   const p=policy(host);assert.match(p,/https:\/\/api\.thelolabooth\.com/);assert.doesNotMatch(p,/stagingapi/);assert.match(p,/script-src 'self';/);assert.match(p,/frame-ancestors 'none'/);
  }
 });

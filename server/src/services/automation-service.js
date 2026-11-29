@@ -428,8 +428,8 @@ export function brandedEmailHtml(body, options = {}) {
         <div style="font-size:32px;line-height:1.1;color:#090909">Hi ${htmlEscape(firstName)},</div>
         ${kicker ? `<div class="kicker" style="font-family:Arial,sans-serif;font-size:15px;letter-spacing:7px;text-transform:uppercase;color:#a8753b;margin-top:18px">${htmlEscape(kicker)}</div>` : ""}
         <div class="content-copy" style="font-size:16px;line-height:1.65;margin-top:18px;color:#101a36;overflow-wrap:anywhere">${bodyToHtml(contentBody)}</div>
-        ${secondaryCta?.url ? `<div style="text-align:center;margin:24px 0"><a class="cta-button" href="${htmlEscape(secondaryCta.url)}" style="display:inline-block;background:#101a36;color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-size:14px;letter-spacing:3px;text-transform:uppercase;padding:17px 36px;border-radius:2px">${htmlEscape(secondaryCta.label)}</a><div class="copy-link" style="font-size:13px;margin-top:14px">${htmlEscape(secondaryCta.copyLabel || "Or copy and paste this payment link into your browser:")}<br>${htmlEscape(secondaryCta.url)}</div></div>` : ""}
-        ${ctaUrl ? `<div style="text-align:center;margin:28px 0 8px"><a class="cta-button" href="${htmlEscape(ctaUrl)}" style="display:inline-block;background:#b1844c;color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-size:14px;letter-spacing:6px;text-transform:uppercase;padding:17px 54px;border-radius:2px">${htmlEscape(ctaLabel)} &rarr;</a><div class="copy-link" style="font-size:13px;margin-top:14px;color:#101a36">Or copy and paste this link into your browser:<br><span style="color:#a8753b">${htmlEscape(ctaUrl)}</span></div></div>` : ""}
+        ${secondaryCta?.url ? `<div style="text-align:center;margin:24px 0"><a class="cta-button" href="${htmlEscape(secondaryCta.url)}" style="display:inline-block;background:#101a36;color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-size:14px;letter-spacing:3px;text-transform:uppercase;padding:17px 36px;border-radius:2px">${htmlEscape(secondaryCta.label)}</a>${options.hideCopyLinks ? "" : `<div class="copy-link" style="font-size:13px;margin-top:14px">${htmlEscape(secondaryCta.copyLabel || "Or copy and paste this payment link into your browser:")}<br>${htmlEscape(secondaryCta.url)}</div>`}</div>` : ""}
+        ${ctaUrl ? `<div style="text-align:center;margin:28px 0 8px"><a class="cta-button" href="${htmlEscape(ctaUrl)}" style="display:inline-block;background:#b1844c;color:#fff;text-decoration:none;font-family:Arial,sans-serif;font-size:14px;letter-spacing:6px;text-transform:uppercase;padding:17px 54px;border-radius:2px">${htmlEscape(ctaLabel)} &rarr;</a>${options.hideCopyLinks ? "" : `<div class="copy-link" style="font-size:13px;margin-top:14px;color:#101a36">Or copy and paste this link into your browser:<br><span style="color:#a8753b">${htmlEscape(ctaUrl)}</span></div>`}</div>` : ""}
       </td></tr>
       ${summaryCells ? `<tr><td style="padding:0 30px 22px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f3efe8"><tr>${summaryCells}</tr></table></td></tr>` : ""}
       <tr class="benefit-strip"><td style="padding:0 30px 26px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #b2864b;border-bottom:1px solid #b2864b"><tr>
@@ -518,6 +518,7 @@ export async function updateCommunicationDraft(id, input = {}, user = {}) {
   return transaction(async (client) => {
     const current = (await client.query("SELECT * FROM communications WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", [id])).rows[0];
     if (!current) throw new AppError("Communication not found.", 404, "COMMUNICATION_NOT_FOUND");
+    if(['GALLERY_PUBLICATION','GALLERY_EMAIL_VERIFICATION','GUEST_RETRIEVAL_EMAIL'].includes(current.trigger_key))throw new AppError("Gallery photo delivery content and recipients are controlled by the authorized notification job.",409,"GALLERY_NOTIFICATION_IMMUTABLE");
     if (!["DRAFT", "SCHEDULED", "FAILED"].includes(current.status)) throw new AppError("Sent communications are immutable.", 409, "COMMUNICATION_IMMUTABLE");
     const allowed = ["recipient", "subject", "rendered_subject", "rendered_body", "rendered_html", "scheduled_at", "send_mode"];
     const patch = Object.fromEntries(Object.entries(input).filter(([key]) => allowed.includes(key)));
@@ -619,7 +620,7 @@ export async function createCommunicationDraft(input = {}, user = {}) {
   return result.rows[0];
 }
 
-export async function sendCommunication(id, user = {}, { workerClaim = false, qualificationClaim = false } = {}) {
+export async function sendCommunication(id, user = {}, { workerClaim = false, qualificationClaim = false, galleryClaim = false, guestRetrievalClaim = false } = {}) {
   if(stagingJobsPaused()&&!qualificationClaim&&(await query('SELECT 1 FROM staging_email_qualification_jobs WHERE communication_id=$1',[id])).rowCount)throw new AppError('This QA message is controlled by its qualification job.',409,'STAGING_JOB_REQUIRED');
 
   const claim = await transaction(async (client) => {
@@ -643,6 +644,8 @@ export async function sendCommunication(id, user = {}, { workerClaim = false, qu
     }
     if(communication.failure_code==="DELIVERY_OUTCOME_UNKNOWN")throw new AppError("Delivery outcome is unknown. Review provider history before any retry.",409,"DELIVERY_OUTCOME_UNKNOWN",{retryable:false});
     if (!["DRAFT", "SCHEDULED", "FAILED", ...(workerClaim ? ["PROCESSING"] : [])].includes(communication.status)) throw new AppError("This communication cannot be sent.", 409, "COMMUNICATION_IMMUTABLE");
+    if(communication.trigger_key==='GUEST_RETRIEVAL_EMAIL'&&!guestRetrievalClaim)throw new AppError('Guest retrieval delivery is controlled by its authorized notification job.',409,'GUEST_RETRIEVAL_JOB_REQUIRED');
+    if(['GALLERY_PUBLICATION','GALLERY_EMAIL_VERIFICATION'].includes(communication.trigger_key)&&!galleryClaim)throw new AppError('Gallery delivery is controlled by its authorized notification job.',409,'GALLERY_NOTIFICATION_JOB_REQUIRED');
     if (communication.channel === "SMS") throw new AppError("SMS provider is disabled or not configured. Message was not sent.", 422, "SMS_PROVIDER_DISABLED", { retryable: false });
     if (communication.channel !== "EMAIL") throw new AppError("Only email sending is currently enabled.", 422, "CHANNEL_NOT_IMPLEMENTED", { retryable: false });
     if (!communication.recipient) throw new AppError("Recipient is required before sending.", 422, "COMMUNICATION_RECIPIENT_REQUIRED", { retryable: false });
