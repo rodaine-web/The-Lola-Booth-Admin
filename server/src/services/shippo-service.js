@@ -1,14 +1,15 @@
+import {keepsakesMode,keepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import {AppError} from '../utils/errors.js';
 import {keepsakesStaging} from '../../../shared/keepsakes.js';
 const fail=(message='Shipping is temporarily unavailable. Please try again shortly.',code='SHIPPO_UNAVAILABLE')=>new AppError(message,503,code);
-export function shippoReadiness(){return {mode:'TEST',configured:keepsakesStaging()&&/^shippo_test_\S+$/.test(process.env.SHIPPO_TEST_API_KEY||'')};}
+export function shippoReadiness(config=process.env){const mode=keepsakesMode(config);return {mode,configured:mode==='LIVE'?keepsakesEnabled(config)&&config.SHIPPO_LIVE_ENABLED==='true'&&/^shippo_live_\S+$/.test(config.SHIPPO_LIVE_API_KEY||''):keepsakesStaging(config)&&/^shippo_test_\S+$/.test(config.SHIPPO_TEST_API_KEY||'')};}
 export async function shippoRequest(path,body,request=fetch){
- if(!shippoReadiness().configured)throw fail('Add a Shippo test token to the staging service.','SHIPPO_NOT_CONFIGURED');
+ if(!shippoReadiness().configured)throw fail('Configure Shippo for this environment.','SHIPPO_NOT_CONFIGURED');
  if(!/^\/(?:shipments\/|transactions\/(?:[\w-]+\/)?|refunds\/[\w-]+\/|tracks\/shippo\/SHIPPO_(?:TRANSIT|DELIVERED|FAILURE)\/)$/.test(path))throw fail();
- let response,data;try{response=await request('https://api.goshippo.com'+path,{method:body?'POST':'GET',headers:{Authorization:`ShippoToken ${process.env.SHIPPO_TEST_API_KEY}`,'Content-Type':'application/json','Shippo-API-Version':'2018-02-08'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000),redirect:'error'});data=await response.json();}catch{throw fail();}
+ let response,data;try{response=await request('https://api.goshippo.com'+path,{method:body?'POST':'GET',headers:{Authorization:`ShippoToken ${shippoReadiness().mode==='LIVE'?process.env.SHIPPO_LIVE_API_KEY:process.env.SHIPPO_TEST_API_KEY}`,'Content-Type':'application/json','Shippo-API-Version':'2018-02-08'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000),redirect:'error'});data=await response.json();}catch{throw fail();}
  if(!response.ok)throw fail();
  // Never trust a misconfigured account or response to perform live operations.
- if(data.test!==true)throw fail('Shippo did not confirm test mode.','SHIPPO_MODE_MISMATCH');
+ if(data.test!==(shippoReadiness().mode==='TEST'))throw fail('Shippo returned the wrong payment environment.','SHIPPO_MODE_MISMATCH');
  return data;
 }
 export function shippoCents(amount){if(typeof amount!=='string'||!/^\d{1,6}(\.\d{1,2})?$/.test(amount))throw fail();const [whole,fraction='']=amount.split('.');const cents=Number(whole)*100+Number(fraction.padEnd(2,'0'));if(cents>100000)throw fail();return cents;}

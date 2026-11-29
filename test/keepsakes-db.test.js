@@ -722,7 +722,7 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
 
     await query("UPDATE keepsakes_orders SET refunded_cents=total_cents,status='REFUNDED' WHERE id=$1",[newOrder.id]);await assert.rejects(editing.editedDownload(statusToken,outputs[0].id),{code:'KEEPSAKES_EDIT_UNAVAILABLE'});
     }
-    process.env.APP_ENV = 'production'; assert.throws(() => shop.assertKeepsakes(), { code: 'KEEPSAKES_DISABLED' }); process.env.APP_ENV = 'test';
+    process.env.APP_ENV = 'production'; assert.doesNotThrow(() => shop.assertKeepsakes()); assert.equal(shop.keepsakesReadiness().checkout,false); await assert.rejects(shop.keepsakesStripe('checkout/sessions',{}),{code:'KEEPSAKES_STRIPE_NOT_READY'}); process.env.APP_ENV = 'test';
     assert.ok(outbound.every((request) => ['api.stripe.com', 'api.prodigi.com', 'api.lob.com', 'api.goshippo.com'].includes(request.host)));
   } finally {
     globalThis.fetch = originalFetch;

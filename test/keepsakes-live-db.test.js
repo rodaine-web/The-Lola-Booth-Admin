@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import pg from 'pg';
+test('live-mode payment, receipt, Admin access and refunds stay isolated from test orders in a disposable database',{skip:!process.env.BOOKING_LIFECYCLE_TEST_DATABASE_URL,timeout:120000},async()=>{
+ const url=new URL(process.env.BOOKING_LIFECYCLE_TEST_DATABASE_URL);assert.ok(['localhost','127.0.0.1'].includes(url.hostname));assert.match(url.pathname,/_qa$/);
+ const bootstrap=new pg.Pool({connectionString:url.toString()}),schema='keepsakes_live_'+crypto.randomBytes(5).toString('hex'),originalFetch=globalThis.fetch;let db,network=0;
+ try{
+ await bootstrap.query('CREATE SCHEMA '+schema);url.searchParams.set('options','-c search_path='+schema+',public');
+ Object.assign(process.env,{DATABASE_URL:url.toString(),APP_ENV:'test',NODE_ENV:'test',JWT_SECRET:'synthetic-live-qa-jwt-only',INTEGRATION_SECRET_KEY:'synthetic-live-qa-encryption-only',EMAIL_PROVIDER:'development',EMAIL_FROM:'notify@example.invalid',CLIENT_ORIGIN:'http://localhost:5173',GALLERY_PUBLIC_ORIGIN:'http://localhost:5173',GALLERY_ENABLED:'true',SMS_PROVIDER:'none'});
+ globalThis.fetch=async()=>{network++;throw Error('External network forbidden by live-mode QA');};
+ db=await import('../server/src/db/pool.js');const {query,transaction}=db,one=async(sql,args)=>(await query(sql,args)).rows[0];
+ for(const file of (await fs.readdir(new URL('../server/migrations/',import.meta.url))).filter(n=>/^\d{3}_.*\.sql$/.test(n)).sort())await transaction(async()=>query(await fs.readFile(new URL('../server/migrations/'+file,import.meta.url),'utf8')));
+ const shop=await import('../server/src/services/keepsakes-service.js'),adminService=await import('../server/src/services/keepsakes-admin-service.js'),notifications=await import('../server/src/services/keepsakes-fulfillment-service.js'),locks=await import('../server/src/services/keepsakes-order-lock.js'),{encryptSecretJson}=await import('../server/src/services/integration-secrets.js'),{keepsakesSalesReport}=await import('../server/src/services/keepsakes-sales-report-service.js');
+ const user=await one("INSERT INTO users(name,email,password_hash) VALUES('Live-mode QA Admin','live-admin@example.invalid','not-a-login') RETURNING id"),admin={...user,roles:['ADMIN'],permissions:['*']};
+ const client=await one("INSERT INTO clients(name,email,client_type) VALUES('Live-mode QA Client','live-client@example.invalid','CORPORATE') RETURNING id"),event=await one("INSERT INTO events(event_name,event_type,event_date,client_id) VALUES('Live-mode QA','CORPORATE','2035-11-18',$1) RETURNING id",[client.id]),album=await one("INSERT INTO gallery_albums(event_id,title) VALUES($1,'Live-mode QA Gallery') RETURNING id",[event.id]);
+ const product=await one("SELECT id FROM keepsakes_products WHERE catalogue_key='edited-photo'"),snapshot={items:[{units:1,quantity:1,product:{id:product.id,key:'edited-photo',title:'Edited photo',provider:'DIGITAL_EDIT',retailCents:100},assets:[],variant:{id:'standard',label:'Professional edit'}}]};
+ const make=async(mode)=>{const token=crypto.randomBytes(32).toString('base64url'),contact=encryptSecretJson({email:'buyer@example.invalid',statusToken:token}),quote=await one('INSERT INTO keepsakes_quotes(album_id,scope_hash,snapshot,contact_ciphertext,subtotal_cents,shipping_cents,tax_cents,total_cents,checkout_ready) VALUES($1,$2,$3,$4,100,0,0,100,true) RETURNING id',[album.id,crypto.randomBytes(32).toString('hex'),JSON.stringify(snapshot),contact]);const order=await one('INSERT INTO keepsakes_orders(quote_id,album_id,token_hash,contact_ciphertext,snapshot,subtotal_cents,shipping_cents,tax_cents,total_cents,mode,stripe_session_id) VALUES($1,$2,$3,$4,$5,100,0,0,100,$6,$7) RETURNING *',[quote.id,album.id,shop.keepsakesHash(token),contact,JSON.stringify(snapshot),mode,'cs_'+mode]);return {...order,token};};
+ const live=await make('LIVE'),sandbox=await make('TEST');
+ Object.assign(process.env,{APP_ENV:'production',KEEPSAKES_LIVE_ENABLED:'true',KEEPSAKES_LIVE_EMAILS_ENABLED:'false',KEEPSAKES_CHECKOUT_ENABLED:'true',KEEPSAKES_FULFILLMENT_ENABLED:'true',KEEPSAKES_TAX_REVIEWED:'true',STRIPE_LIVE_PAYMENTS_ENABLED:'true',STRIPE_SECRET_KEY:'sk_live_synthetic_qa_only',STRIPE_ACCOUNT_ID:'acct_synthetic',STRIPE_WEBHOOK_SECRET:'whsec_synthetic',PRODUCTION_EMAIL_ENABLED:'true'});
+ const {prepareKeepsakesLive}=await import('../server/src/scripts/prepare-keepsakes-live.js');
+ const setupPreview=await prepareKeepsakesLive();assert.equal(setupPreview.applied,false);assert.equal(setupPreview.digitalTaxCode,null);
+ await assert.rejects(prepareKeepsakesLive({apply:true}),/Confirm the digital tax category/);
+ await query("UPDATE keepsakes_products SET operational_config=jsonb_set(operational_config,'{stockUnits}','0'::jsonb) WHERE catalogue_key='keychain'");
+ const setup=await prepareKeepsakesLive({apply:true,digitalTaxCode:'txcd_20051002'});assert.equal(setup.applied,true);assert.equal(setup.sourceReady['edited-photo'],false);assert.equal((await one("SELECT active FROM keepsakes_products WHERE catalogue_key='edited-photo'")).active,false,'Digital editing needs approved source mappings');
+ assert.equal((await one("SELECT active FROM keepsakes_products WHERE catalogue_key='keychain'")).active,false,'Release setup preserves depleted stock');
+ assert.equal((await one("SELECT active FROM keepsakes_products WHERE catalogue_key='postcard'")).active,false);
+ assert.equal((await one('SELECT enabled FROM keepsakes_shipping_config WHERE id=true')).enabled,false,'Unverified shipping must remain disabled');
+ assert.equal((await one("SELECT tax_code FROM keepsakes_products WHERE catalogue_key='edited-photo'")).tax_code,'txcd_20051002');
+ assert.equal(shop.keepsakesReadiness().checkout,false,'Receipt configuration must precede new live purchases');
+ const paid={id:'evt_syntheticLivePaid',type:'checkout.session.completed',livemode:true,data:{object:{id:live.stripe_session_id,metadata:{keepsakes_order_id:live.id},payment_status:'paid',amount_total:100,currency:'usd',payment_intent:'pi_syntheticLive'}}};
+ await assert.rejects(shop.handleKeepsakesStripeEvent({...paid,livemode:false}),{code:'KEEPSAKES_EVENT_INVALID'});
+ await assert.rejects(shop.handleKeepsakesStripeEvent({...paid,data:{object:{...paid.data.object,metadata:{keepsakes_order_id:sandbox.id}}}}),{code:'KEEPSAKES_EVENT_INVALID'});
+ assert.equal(await shop.handleKeepsakesStripeEvent(paid),true);await shop.handleKeepsakesStripeEvent(paid);
+ assert.ok((await one('SELECT paid_at FROM keepsakes_orders WHERE id=$1',[live.id])).paid_at);assert.equal((await one('SELECT count(*)::int n FROM keepsakes_fulfillments WHERE order_id=$1',[live.id])).n,1);
+ assert.equal((await notifications.processKeepsakesNotifications()).length,0);
+ process.env.KEEPSAKES_LIVE_EMAILS_ENABLED='true';assert.equal(shop.keepsakesReadiness().checkout,true);
+ assert.equal((await notifications.processKeepsakesNotifications()).length,1);assert.equal((await notifications.processKeepsakesNotifications()).length,0);
+ const receipt=await one("SELECT rendered_body,rendered_html FROM communications WHERE trigger_key='KEEPSAKES_TRANSACTIONAL'");assert.doesNotMatch(receipt.rendered_body,/sandbox|test order/i);assert.match(receipt.rendered_html,/View order/);
+ assert.equal((await adminService.keepsakesAdminOrder(live.id,admin)).notificationPolicy.testOnly,false);await assert.rejects(adminService.keepsakesAdminOrder(sandbox.id,admin),{code:'NOT_FOUND'});
+ assert.equal((await shop.keepsakesOrderView(live.token)).mode,'LIVE');await assert.rejects(shop.keepsakesOrderView(sandbox.token),{code:'KEEPSAKES_UNAVAILABLE'});
+ await assert.rejects(locks.withKeepsakesOrderLock(sandbox.id,async()=>{throw Error('Must not mutate sandbox order');}),{code:'KEEPSAKES_MODE_MISMATCH'});
+ const report=await keepsakesSalesReport({user:admin,range:{start:'2020-01-01',end:'2040-01-01'}});assert.equal(report.mode,'LIVE');assert.equal(report.totals.paidOrders,1);
+ await shop.handleKeepsakesStripeEvent({id:'evt_syntheticLiveRefund',type:'charge.refunded',livemode:true,data:{object:{metadata:{keepsakes_order_id:live.id},payment_intent:'pi_syntheticLive',amount_refunded:100}}});assert.equal((await one('SELECT refunded_cents FROM keepsakes_orders WHERE id=$1',[live.id])).refunded_cents,100);
+ assert.equal(network,0,'Live-mode QA must never call an external payment, mail or shipping provider');
+ }finally{globalThis.fetch=originalFetch;if(db)await db.pool.end();await bootstrap.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await bootstrap.end();}
+});

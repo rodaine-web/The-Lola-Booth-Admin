@@ -1,3 +1,4 @@
+import {keepsakesMode} from '../../../shared/keepsakes-environment.js';
 import {itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
 import {z} from 'zod';
 import {query,transaction} from '../db/pool.js';
@@ -120,7 +121,7 @@ export async function reconcileManagedRefundTotals(id){
  return {total,order};
 }
 export async function processItemRefundTax(){
- const rows=(await query("SELECT * FROM keepsakes_adjustments WHERE status='SUCCEEDED' AND jsonb_array_length(tax_plan)>jsonb_array_length(tax_reversals) ORDER BY updated_at LIMIT 10")).rows;
+ const rows=(await query("SELECT * FROM keepsakes_adjustments WHERE order_id IN(SELECT id FROM keepsakes_orders WHERE mode=$1) AND status='SUCCEEDED' AND jsonb_array_length(tax_plan)>jsonb_array_length(tax_reversals) ORDER BY updated_at LIMIT 10",[keepsakesMode()])).rows;
  for(const row of rows)await withKeepsakesOrderLock(row.order_id,async()=>{const current=(await query('SELECT * FROM keepsakes_adjustments WHERE id=$1',[row.id])).rows[0],done=current.tax_reversals;
  try{for(const [index,plan]of current.tax_plan.entries()){if(done.some(d=>d.index===index))continue;const body={mode:'partial',original_transaction:plan.transaction,reference:`keepsakes-items:${row.id}:${index}`};if(plan.shipping)for(const [key,value]of Object.entries(plan.shipping))body[`shipping_cost[${key}]`]=String(value);plan.lines.forEach((line,n)=>{for(const [key,value]of Object.entries(line))body[`line_items[${n}][${key}]`]=String(value);});const reversed=await keepsakesStripe('tax/transactions/create_reversal',body,`keepsakes-item-tax:${row.id}:${index}`);if(!reversed.id)fail('Tax reversal needs review.');done.push({index,id:reversed.id});await query('UPDATE keepsakes_adjustments SET tax_reversals=$2,last_error=NULL WHERE id=$1',[row.id,JSON.stringify(done)]);}}
  catch{await query("UPDATE keepsakes_adjustments SET last_error='Refund confirmed; tax accounting needs review.' WHERE id=$1",[row.id]);}
