@@ -1,0 +1,53 @@
+{
+  "date": "2026-11-28",
+  "productionBaseline": "afdada519321e96afa755cacb25a170de7a41da4",
+  "stagingBaseline": "9ef6924f77567679f15a45d6015351e50dbe8772",
+  "scope": "Digital editing and in-house Keepsakes commerce, Sales navigation and reporting",
+  "deferred": [
+    "WHCC",
+    "Gelato",
+    "Lob postcards",
+    "live SMS",
+    "event photo campaigns"
+  ],
+  "productionReadOnlyChecks": {
+    "stripeAccountMatches": true,
+    "stripeLiveChargesEnabled": true,
+    "stripeLiveWebhookEnabled": true,
+    "stripeTaxSettings": "active",
+    "stripeActiveRegistrations": 1,
+    "galleryStorage": "private Azure container accessible",
+    "databaseMigration": "093_keepsakes_books.sql",
+    "backup": "2026-11-28: local restore, encrypted upload/readback and anonymous denial passed",
+    "shippoLiveCredential": "missing on API and worker",
+    "publishedGalleries": 2,
+    "galleryCommerceConfigured": 0,
+    "approvedPhotoSourceMappings": 0,
+    "digitalTaxCategory": {
+      "code": "txcd_20051002",
+      "name": "Digital Image Modification Service (Excl. Restoration) - For Digital Images",
+      "ownerConfirmed": "2026-11-28"
+    }
+  },
+  "requiredBeforeActivation": [
+    "Shippo live token and verified live rates on API and worker",
+    "Production release PR reviewed and explicitly approved",
+    "Production routing, origins, credentials and existing Website configuration preserved",
+    "Migrations 094 through 105 rehearsed and applied without staging orders or customer data imports",
+    "Release setup dry-run reviewed; approved catalogue and shipping settings applied",
+    "Owner live purchase, Admin order, receipt delivery and refund verified",
+    "Explicit existing published Gallery IDs approved for commerce; source-dependent digital products remain unavailable until source mappings are reviewed"
+  ],
+  "featureFlags": {
+    "KEEPSAKES_LIVE_ENABLED": "explicit production opt-in",
+    "KEEPSAKES_LIVE_EMAILS_ENABLED": "enable only for approved receipt delivery",
+    "KEEPSAKES_CHECKOUT_ENABLED": "enable last, after prerequisites pass",
+    "KEEPSAKES_FULFILLMENT_ENABLED": "enable after worker and storage qualification",
+    "KEEPSAKES_TAX_REVIEWED": "enable after approved classifications are saved",
+    "SHIPPO_LIVE_ENABLED": "enable after live token and carrier qualification",
+    "VITE_KEEPSAKES_ENABLED": "production storefront routes"
+  },
+  "configurationScript": "node server/src/scripts/prepare-keepsakes-live.js; dry-run by default; applying requires --apply and --digital-tax-code=<approved exact code>",
+  "rollback": "Pause new checkout; preserve order processing, refunds and financial history. Keep widened TEST/LIVE mode constraint. Revert application deployment only after compatibility review. Do not delete orders, galleries or payment records.",
+  "publication": "Do not republish Events or Gallery records. No customer messages, payments or postage have been executed by these qualification checks."
+}

@@ -16,7 +16,7 @@ const GalleryAdmin = lazy(() => import("./pages/GalleryAdmin.jsx"));
 const KeepsakesShop = lazy(() => import('./pages/KeepsakesShop.jsx'));
 const Keepsakes = lazy(() => import('./pages/Keepsakes.jsx'));
 const KeepsakesAdmin = lazy(() => import('./pages/KeepsakesAdmin.jsx'));
-const PublicGallery = lazy(() => import.meta.env.VITE_APP_ENV === "production" ? import("./pages/ProductionPublicGallery.jsx") : import("./pages/PublicGallery.jsx"));
+const PublicGallery = lazy(() => import("./pages/PublicGallery.jsx"));
 const WebsiteDiagnostics = lazy(() => import("./pages/WebsiteDiagnostics.jsx"));
 const Users = lazy(() => import("./pages/Users.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
@@ -85,17 +85,22 @@ const Backdrops = lazy(() => import("./pages/Backdrops.jsx"));
 const PublicCreativeApproval = lazy(() => import("./pages/PublicCreativeApproval.jsx"));
 const PublicContract = lazy(() => import("./pages/PublicContract.jsx"));
 
+function LegacyKeepsakesRedirect(){const location=useLocation();return <Navigate to={`/sales/keepsakes${location.search}${location.hash}`} replace/>;}
+
 export default function App() {
-  if(window.location.hostname==='staginggallery.thelolabooth.com'&&(window.location.pathname==='/'||window.location.pathname==='/find-photos'||window.location.pathname.startsWith('/photos/')||window.location.pathname==='/gallery'||window.location.pathname.startsWith('/gallery/')))return <Suspense fallback={<main className="boot-screen">Opening your gallery…</main>}><Routes>
-   {['/','/find-photos','/photos/check-email','/photos/access','/photos/memories','/photos/transfer'].map(path=><Route key={path} path={path} element={<GalleryHome/>}/>)}
+  if((window.location.hostname==='staginggallery.thelolabooth.com'||window.location.hostname==='gallery.thelolabooth.com'&&import.meta.env.VITE_KEEPSAKES_ENABLED==='true')&&(window.location.pathname==='/'||window.location.pathname==='/find-photos'||window.location.pathname.startsWith('/photos/')||window.location.pathname==='/gallery'||window.location.pathname.startsWith('/gallery/')))return <Suspense fallback={<main className="boot-screen">Opening your gallery…</main>}><Routes>
+   {['/','/find-photos','/photos/check-email','/photos/access','/photos/memories','/photos/transfer','/photos/phone-access','/photos/verify-email'].map(path=><Route key={path} path={path} element={<GalleryHome/>}/>)}
    <Route path="/gallery" element={<PublicGallery/>}/><Route path="/gallery/:type/:token" element={<PublicGallery/>}/>
    <Route path="/keepsakes/:type/:token" element={<Keepsakes/>}/><Route path="/keepsakes/orders/:orderToken" element={<Keepsakes/>}/>
    <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes></Suspense>;
-  if(isKeepsakesShopHost(window.location.hostname,import.meta.env.VITE_APP_ENV))return <Suspense fallback={<main className="boot-screen">Opening The Lola Keepsakes…</main>}><Routes>
-    {<>
+  if(isKeepsakesShopHost(window.location.hostname,import.meta.env.VITE_APP_ENV)&&(import.meta.env.VITE_APP_ENV!=='production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false'))return <Suspense fallback={<main className="boot-screen">Opening The Lola Keepsakes…</main>}><Routes>
+    {(import.meta.env.VITE_APP_ENV !== 'production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false') && <>
       <Route path="/shop" element={<KeepsakesShop/>}/>
-      <Route path="/shop/collection" element={<KeepsakesShop/>}/>
+      <Route path="/shop/bulk" element={<KeepsakesShop/>}/>
+        <Route path="/shop/cart" element={<KeepsakesShop/>}/>
+        <Route path="/shop/review" element={<KeepsakesShop/>}/>
+        <Route path="/shop/collection" element={<KeepsakesShop/>}/>
       <Route path="/shop/find-photos" element={<KeepsakesShop/>}/>
       <Route path="/shop/check-email" element={<KeepsakesShop/>}/>
       <Route path="/shop/transfer" element={<KeepsakesShop/>}/>
@@ -132,8 +137,11 @@ export default function App() {
       {GALLERY_ENABLED && <><Route path="/gallery" element={<PublicGallery />} />
       <Route path="/gallery/:type/:token" element={<PublicGallery />} /></>}
       <Route path="/delivery/:token" element={<PublicDelivery />} />
-      {<>
+      {(import.meta.env.VITE_APP_ENV !== 'production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false') && <>
         <Route path="/shop" element={<KeepsakesShop/>}/>
+        <Route path="/shop/bulk" element={<KeepsakesShop/>}/>
+        <Route path="/shop/cart" element={<KeepsakesShop/>}/>
+        <Route path="/shop/review" element={<KeepsakesShop/>}/>
         <Route path="/shop/collection" element={<KeepsakesShop/>}/>
         <Route path="/shop/find-photos" element={<KeepsakesShop/>}/>
         <Route path="/shop/check-email" element={<KeepsakesShop/>}/>
@@ -206,7 +214,8 @@ export default function App() {
         <Route path="content/experiences" element={<ResourcePage title="Experiences" endpoint="/experiences" columns={["name", "base_price", "default_duration", "active"]} fields={experienceFields} />} />
         <Route path="content/addons" element={<ResourcePage title="Add-ons" endpoint="/addons" columns={["name", "price", "pricing_type", "active"]} fields={addonFields} />} />
         <Route path="operations/live" element={<LiveOperations />} />
-        <Route path="operations/keepsakes" element={<KeepsakesAdmin />} />
+        <Route path="sales/keepsakes" element={<KeepsakesAdmin />} />
+        <Route path="operations/keepsakes" element={<LegacyKeepsakesRedirect />} />
         <Route path="operations/tasks" element={<ResourcePage title="Tasks" endpoint="/tasks" columns={["title", "owner_name", "event_name", "client_name", "due_date", "priority", "status"]} fields={taskFields} />} />
         <Route path="operations/files" element={<ResourcePage title="Files" endpoint="/files" phase="Metadata model ready" columns={["filename", "category", "storage_provider", "created_at"]} />} />
         {GALLERY_ENABLED && <><Route path="operations/galleries" element={<GalleryAdmin />} />
