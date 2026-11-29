@@ -73,7 +73,13 @@
     "artworkAndMigrationTests": "23 pass",
     "checkoutPhotoAccessAndPostcardRegressions": "21 pass; disposable DB, no external provider requests",
     "desktopMobileBrowser": "Retail and legacy customization, separate resize/zoom, mirrored cart state and portrait/landscape canvases passed",
-    "build": "PASS"
+    "build": "PASS",
+    "exactSizeEntry": "Decimal width/height entry tested independently of zoom at 1440, 390 and 320px"
   },
-  "migration": "107_keepsakes_print_orientation.sql; preserves existing variant IDs, prices, availability and inventory"
+  "migration": "107_keepsakes_print_orientation.sql; preserves existing variant IDs, prices, availability and inventory",
+  "stagingPhotoRetrieval": {
+    "enabledForPublishedKeepsakesGalleries": 4,
+    "productionChanged": false,
+    "emailsSentBySetup": 0
+  }
 }
