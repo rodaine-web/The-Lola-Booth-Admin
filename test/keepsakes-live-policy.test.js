@@ -1,3 +1,4 @@
+import {isKeepsakesShopHost,keepsakesPublicOrigin} from '../shared/keepsakes-host.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {keepsakesEnabled,keepsakesDiscoveryEnabled,keepsakesMode,keepsakesProviderAllowed,keepsakesEmailAllowed} from '../shared/keepsakes-environment.js';
@@ -35,6 +36,7 @@ test('researched package estimates remain disabled until reviewed and cover each
  const other=keepsakesShippingPreset();config.profiles[0].unitWeightOz=999;assert.equal(other.profiles[0].unitWeightOz,3);
 });
 test('production storefront CORS cannot reach Admin or staging data',()=>{
+ assert.equal(isKeepsakesShopHost('shop.thelolabooth.com','production'),true);assert.equal(isKeepsakesShopHost('shop.thelolabooth.com','staging'),false);assert.equal(isKeepsakesShopHost('stagingshop.thelolabooth.com','production'),false);assert.equal(keepsakesPublicOrigin({APP_ENV:'production'}),'https://gallery.thelolabooth.com');
  assert.equal(galleryOriginAllowed('production','https://shop.thelolabooth.com','/api/keepsakes/photos/collection'),true);
  assert.equal(galleryOriginAllowed('production','https://shop.thelolabooth.com','/api/analytics'),false);
  assert.equal(galleryOriginAllowed('staging','https://shop.thelolabooth.com','/api/keepsakes'),false);

@@ -94,7 +94,7 @@ export default function App() {
    <Route path="/keepsakes/:type/:token" element={<Keepsakes/>}/><Route path="/keepsakes/orders/:orderToken" element={<Keepsakes/>}/>
    <Route path="*" element={<Navigate to="/" replace/>}/>
   </Routes></Suspense>;
-  if(isKeepsakesShopHost(window.location.hostname)&&(import.meta.env.VITE_APP_ENV!=='production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false'))return <Suspense fallback={<main className="boot-screen">Opening The Lola Keepsakes…</main>}><Routes>
+  if(isKeepsakesShopHost(window.location.hostname,import.meta.env.VITE_APP_ENV)&&(import.meta.env.VITE_APP_ENV!=='production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false'))return <Suspense fallback={<main className="boot-screen">Opening The Lola Keepsakes…</main>}><Routes>
     {(import.meta.env.VITE_APP_ENV !== 'production'||import.meta.env.VITE_KEEPSAKES_ENABLED!=='false') && <>
       <Route path="/shop" element={<KeepsakesShop/>}/>
       <Route path="/shop/bulk" element={<KeepsakesShop/>}/>
