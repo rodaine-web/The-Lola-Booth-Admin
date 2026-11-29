@@ -600,17 +600,6 @@
       ],
       "destination": "/shop",
       "permanent": false
-    },
-    {
-      "source": "/",
-      "has": [
-        {
-          "type": "host",
-          "value": "gallery.thelolabooth.com"
-        }
-      ],
-      "destination": "/gallery",
-      "permanent": false
     }
   ]
 }
