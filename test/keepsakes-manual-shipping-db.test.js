@@ -12,6 +12,9 @@ test('manual whole-order shipping and delivery are atomic, idempotent, mode-isol
  globalThis.fetch=async()=>{network++;throw Error('External network forbidden by live-mode QA');};
  db=await import('../server/src/db/pool.js');const {query,transaction}=db,one=async(sql,args)=>(await query(sql,args)).rows[0];
  for(const file of (await fs.readdir(new URL('../server/migrations/',import.meta.url))).filter(n=>/^\d{3}_.*\.sql$/.test(n)).sort())await transaction(async()=>query(await fs.readFile(new URL('../server/migrations/'+file,import.meta.url),'utf8')));
+ const rectangular=(await query("SELECT catalogue_key,variants FROM keepsakes_products WHERE catalogue_key IN('magnet','jacketed-print','framed-photo','acrylic-display')")).rows;
+ for(const p of rectangular){assert.ok(p.variants.some(v=>v.orientation==='PORTRAIT'));assert.ok(p.variants.some(v=>v.orientation==='LANDSCAPE'));assert.equal(new Set(p.variants.map(v=>v.id)).size,p.variants.length);const a=p.variants.find(v=>v.orientation==='PORTRAIT'),b=p.variants.find(v=>v.orientation==='LANDSCAPE');assert.equal(a.printSpec.widthPx,b.printSpec.heightPx);assert.equal(a.printSpec.heightPx,b.printSpec.widthPx);}
+ const square=(await query("SELECT variants FROM keepsakes_products WHERE catalogue_key='keychain'")).rows[0];assert.equal(square.variants.length,1);
  const {encryptSecretJson}=await import('../server/src/services/integration-secrets.js');
  const {manualShipOrder,confirmManualDelivery}=await import('../server/src/services/keepsakes-manual-shipping-service.js');
  const {shippingConfiguration,quoteShippoShipping}=await import('../server/src/services/keepsakes-shipping-service.js');
