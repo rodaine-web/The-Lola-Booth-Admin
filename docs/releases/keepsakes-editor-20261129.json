@@ -1,0 +1,85 @@
+{
+  "environment": "STAGING_ONLY",
+  "productionPromotion": "Owner explicitly declined PR157 promotion; do not deploy new changes to production",
+  "features": [
+    "Every monochrome postcard back accent is themed; pale QR ink is rejected",
+    "Portrait and landscape: framed photos, jacketed prints, acrylic displays and magnets; square keychain preserved",
+    "Resize changes printed footprint independently of zoom",
+    "Source crop, horizontal and vertical flips persist to cart, proofs and print files",
+    "Orientation-correct personalized layout illustration; supplied marketing photography retained"
+  ],
+  "stagingInventory": {
+    "unitsPerInHouseProduct": 50,
+    "products": [
+      "keychain",
+      "magnet",
+      "jacketed-print",
+      "framed-photo",
+      "acrylic-display"
+    ]
+  },
+  "stagingShipping": {
+    "rateSource": "ADMIN_REFERENCE",
+    "ratesAreEstimates": true,
+    "basis": "Published Shippo sample routes and dates; not account-specific Chicago live quotes",
+    "bandsOzAndCents": [
+      [
+        4,
+        607
+      ],
+      [
+        8,
+        634
+      ],
+      [
+        12,
+        705
+      ],
+      [
+        16,
+        823
+      ],
+      [
+        24,
+        954
+      ],
+      [
+        32,
+        1167
+      ],
+      [
+        80,
+        1505
+      ],
+      [
+        160,
+        1978
+      ]
+    ],
+    "coverage": "Contiguous US and DC",
+    "sources": [
+      "https://goshippo.com/shipping/usps-first-class-package-service/",
+      "https://goshippo.com/blog/usps-parcel-select-ground-cost-sizes-and-how-it-works"
+    ]
+  },
+  "liveLookupDiagnosis": {
+    "emailWasNotQueued": true,
+    "latestAttemptMatchedPhoto": true,
+    "galleryRetrievalRestricted": true,
+    "productionSettingChanged": false
+  },
+  "verification": {
+    "repositoryTests": "867 pass, 80 environment-gated skips; no failures",
+    "artworkAndMigrationTests": "23 pass",
+    "checkoutPhotoAccessAndPostcardRegressions": "21 pass; disposable DB, no external provider requests",
+    "desktopMobileBrowser": "Retail and legacy customization, separate resize/zoom, mirrored cart state and portrait/landscape canvases passed",
+    "build": "PASS",
+    "exactSizeEntry": "Decimal width/height entry tested independently of zoom at 1440, 390 and 320px"
+  },
+  "migration": "107_keepsakes_print_orientation.sql; preserves existing variant IDs, prices, availability and inventory",
+  "stagingPhotoRetrieval": {
+    "enabledForPublishedKeepsakesGalleries": 4,
+    "productionChanged": false,
+    "emailsSentBySetup": 0
+  }
+}

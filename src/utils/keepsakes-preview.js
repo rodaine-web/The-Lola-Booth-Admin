@@ -1,18 +1,12 @@
+import {photoLayout} from '../../shared/keepsakes-photo-layout.js';
 // Browser-only product visualizations. Supplier photography supplies the actual
 // frame rails and mug geometry. No guest photo is sent to a mockup vendor.
-export function drawPrintLayout(context, image, spec={}, crop={}) {
+export function drawPrintLayout(context,image,spec={},crop={}){
  const w=context.canvas.width,h=context.canvas.height,sw=image.naturalWidth||image.width,sh=image.naturalHeight||image.height;
- context.fillStyle='#ffffff';context.fillRect(0,0,w,h);
- if(crop.fit==='cover'){
-  let cw=sw,ch=sw/(w/h);if(ch>sh){ch=sh;cw=sh*w/h;}
-  cw/=crop.zoom||1;ch/=crop.zoom||1;
-  context.drawImage(image,(sw-cw)*(crop.x??.5),(sh-ch)*(crop.y??.5),cw,ch,0,0,w,h);
- }else{
-  const px=(Number(spec.bleedPx||0)+Number(spec.safePx||0))/(spec.widthPx||w)*w;
-  const py=(Number(spec.bleedPx||0)+Number(spec.safePx||0))/(spec.heightPx||h)*h;
-  const scale=Math.min((w-2*px)/sw,(h-2*py)/sh),dw=sw*scale,dh=sh*scale;
-  context.drawImage(image,px+(w-2*px-dw)*(crop.x??.5),py+(h-2*py-dh)*(crop.y??.5),dw,dh);
- }
+ const geometry=photoLayout(sw,sh,{...spec,widthPx:spec.widthPx||w,heightPx:spec.heightPx||h},crop),sx=w/(spec.widthPx||w),sy=h/(spec.heightPx||h);
+ let photo=image;
+ if(crop.flipX||crop.flipY){photo=document.createElement('canvas');photo.width=sw;photo.height=sh;const c=photo.getContext('2d');c.translate(crop.flipX?sw:0,crop.flipY?sh:0);c.scale(crop.flipX?-1:1,crop.flipY?-1:1);c.drawImage(image,0,0,sw,sh);}
+ const {crop:source,target}=geometry;context.fillStyle='#ffffff';context.fillRect(0,0,w,h);context.drawImage(photo,source.left,source.top,source.width,source.height,target.left*sx,target.top*sy,target.width*sx,target.height*sy);
 }
 export function printTexture(image,spec,crop){
  const canvas=document.createElement('canvas'),ratio=(spec?.heightPx||image.naturalHeight)/(spec?.widthPx||image.naturalWidth);canvas.width=Math.max(1,Math.round(Math.min(900,1200/ratio)));canvas.height=Math.max(1,Math.round(canvas.width*ratio));
