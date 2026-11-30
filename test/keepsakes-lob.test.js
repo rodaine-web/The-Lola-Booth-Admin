@@ -145,7 +145,7 @@ test('standard postcard themes artwork only, preserves its working QR and mailin
   assert.equal(jsQR(new Uint8ClampedArray(data),info.width,info.height)?.data,'https://thelolabooth.com/connect');
   const mailing=await sharp(rendered).extract({left:808,top:488,width:984,height:712}).raw().toBuffer();assert.ok(mailing.every(v=>v===255));
   const qrBefore=await sharp(bytes).extract({left:530,top:925,width:205,height:205}).removeAlpha().raw().toBuffer();
-  const qrAfter=await sharp(rendered).extract({left:530,top:925,width:205,height:205}).removeAlpha().raw().toBuffer();assert.ok(qrBefore.equals(qrAfter));
+  const qrAfter=await sharp(rendered).extract({left:530,top:925,width:205,height:205}).removeAlpha().raw().toBuffer();assert.ok(!qrBefore.equals(qrAfter),'QR artwork uses the selected ink color and stays decodable');
  }
  await assert.rejects(renderKeepsakesPostcardBack({bytes,backTemplate:STANDARD_POSTCARD_TEMPLATE,message:'Too long\n'.repeat(12)}),{code:'MESSAGE_ZONE_REQUIRED'});
  const changed=await image(1875,1275,'#dddddd');
@@ -158,4 +158,21 @@ test('photographic postcard uploads use lossless adaptive PNG encoding without c
  const front=await sharp(raw,{raw:{width:1875,height:1275,channels:3}}).png().toBuffer();let uploads;
  await sendKeepsakesLob({idempotencyKey:'keepsakes:photo-upload',front,back:await back(),to:address,from:address},async(url,options)=>{uploads=options.body;return {ok:true,json:async()=>({id:'psc_syntheticPhoto',status:'processed'})};},config);
  const bytes=Buffer.from(await uploads.get('front').arrayBuffer());assert.ok(bytes.length+uploads.get('back').size<=4_800_000);assert.ok((await bytesOf(bytes)).equals(raw),'Lossless encoding preserves every approved print pixel');
+});
+
+
+test('every postcard design region uses the selected color while white postal areas and QR decoding survive',async()=>{
+ const {standardPostcardBack,themeStandardPostcard}=await import('../server/src/services/keepsakes-postcard-template.js');
+ const {default:jsQR}=await import('jsqr');const bytes=await standardPostcardBack();
+ for(const color of ['#ff0000','#5d7140','#703040']){
+  const themed=await themeStandardPostcard(bytes,color),rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+  for(const [name,left,top,width,height]of [['writing lines',100,180,650,650],['branding',100,900,400,230],['QR',530,925,205,205],['bottom waves',0,1220,1875,55]]){
+   const pixels=await sharp(themed).extract({left,top,width,height}).removeAlpha().raw().toBuffer();let selected=0,black=0;
+   for(let i=0;i<pixels.length;i+=3){if(rgb.every((c,k)=>Math.abs(pixels[i+k]-c)<3))selected++;if(pixels[i]<20&&pixels[i+1]<20&&pixels[i+2]<20)black++;}
+   assert.ok(selected>20,name+' must use '+color);assert.equal(black,0,name+' must not retain original black ink');
+  }
+  const {data,info}=await sharp(themed).ensureAlpha().raw().toBuffer({resolveWithObject:true});assert.equal(jsQR(new Uint8ClampedArray(data),info.width,info.height)?.data,'https://thelolabooth.com/connect');
+  const mailing=await sharp(themed).extract({left:808,top:488,width:984,height:712}).raw().toBuffer();assert.ok(mailing.every(v=>v===255));
+ }
+ await assert.rejects(themeStandardPostcard(bytes,'#ffffff'),{code:'KEEPSAKES_TEMPLATE_COLOR_CONTRAST'});
 });
