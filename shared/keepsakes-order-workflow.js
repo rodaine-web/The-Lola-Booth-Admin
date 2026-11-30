@@ -6,7 +6,7 @@ export function keepsakesOrderStage(order,jobs=[]){
  const stages={
   CONFIRM:{index:0,title:'Confirm in-house items',description:'Review the in-house artwork and delivery details. Digital and provider items are processed separately.'},
   FULFILL:{index:1,title:'Fulfill the items',description:'Download the print files, produce the keepsakes and pack everything in the order.'},
-  SHIP:{index:2,title:'Ship this order',description:'Create the label for the package, then confirm carrier handoff. Everything stays together here.'},
+  SHIP:{index:2,title:'Ship this order',description:'Choose a shipping label or record manual carrier tracking, then confirm handoff. Keep the in-house items together.'},
   DELIVERY:{index:3,title:'Your order is on its way',description:'The customer has been notified. Follow this shipment through delivery.'},
   COMPLETE:{index:3,title:'In-house items delivered',description:'All items in this order are complete.'},
   PREPARING:{index:0,title:'Preparing print files',description:'Payment is confirmed. The print files are being prepared; this page updates automatically.'},

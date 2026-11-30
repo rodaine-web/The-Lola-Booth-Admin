@@ -1,3 +1,4 @@
+import {photoLayout} from '../../../shared/keepsakes-photo-layout.js';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import {AppError} from '../utils/errors.js';
@@ -33,7 +34,10 @@ export function normalizeKeepsakesCustomization(input = {}, spec) {
       || ![positionX, positionY].every(value => Number.isFinite(value) && value >= 0 && value <= 1)) fail('Crop and positioning values are invalid.');
   // A contain preview promises the whole source image; zoom would break that.
   if (fit === 'contain' && zoom !== 1) fail('Choose crop-to-fill before zooming the photo.');
-  return {fit, zoom, positionX, positionY};
+  const imageScale=input.imageScale??1,flipX=input.flipX??false,flipY=input.flipY??false,cropRect=input.cropRect;
+  if(!Number.isFinite(imageScale)||imageScale<.25||imageScale>1||typeof flipX!=='boolean'||typeof flipY!=='boolean')fail('Resize and flip values are invalid.');
+  if(cropRect&&(!['x','y','width','height'].every(k=>Number.isFinite(cropRect[k]))||cropRect.x<0||cropRect.y<0||cropRect.width<.01||cropRect.height<.01||cropRect.x+cropRect.width>1.0000001||cropRect.y+cropRect.height>1.0000001))fail('Crop must stay inside the source image.');
+  return {fit,zoom,positionX,positionY,imageScale,flipX,flipY,...(cropRect?{cropRect}:{})};
 }
 
 /** Render one genuine, authorized source into a supplier's full bleed canvas.
@@ -51,7 +55,7 @@ export async function renderKeepsakesArtwork({bytes, spec: inputSpec, customizat
     if (!['jpeg', 'png', 'webp'].includes(sourceMetadata.format) || (sourceMetadata.pages ?? 1) > 1) fail('Use a static JPEG, PNG, or WebP source image.');
     // Re-encoding before the final render strips source EXIF/GPS and handles
     // camera orientation before dimensions and crop calculations are performed.
-    normalized = await sharp(bytes, {limitInputPixels: MAX_PIXELS}).rotate().toColourspace('srgb').flatten({background: '#ffffff'}).png().toBuffer();
+    normalized = await sharp(bytes, {limitInputPixels: MAX_PIXELS}).rotate().flop(customization.flipX).flip(customization.flipY).toColourspace('srgb').flatten({background: '#ffffff'}).png().toBuffer();
     metadata = await sharp(normalized).metadata();
   } catch (error) {
     if (error instanceof AppError) throw error;
@@ -60,33 +64,11 @@ export async function renderKeepsakesArtwork({bytes, spec: inputSpec, customizat
   const {width: sourceWidth, height: sourceHeight} = metadata;
   if (!sourceWidth || !sourceHeight) fail('Source image dimensions are unavailable.');
   const {widthPx, heightPx, dpi, bleedPx, safePx} = spec;
-  let canvas, crop, renderedSize;
-  if (customization.fit === 'cover') {
-    const ratio = widthPx / heightPx;
-    let cropWidth = sourceWidth, cropHeight = sourceWidth / ratio;
-    if (cropHeight > sourceHeight) {cropHeight = sourceHeight; cropWidth = sourceHeight * ratio;}
-    cropWidth = Math.max(1, Math.floor(cropWidth / customization.zoom));
-    cropHeight = Math.max(1, Math.floor(cropHeight / customization.zoom));
-    crop = {left: Math.round((sourceWidth - cropWidth) * customization.positionX),
-      top: Math.round((sourceHeight - cropHeight) * customization.positionY), width: cropWidth, height: cropHeight};
-    if (!allowUpscale && (cropWidth < widthPx || cropHeight < heightPx)) fail('The selected crop is below the product print resolution. Choose less zoom or a larger original.', 'KEEPSAKES_RESOLUTION_TOO_LOW');
-    canvas = sharp(normalized).extract(crop).resize(widthPx, heightPx, {fit: 'fill', withoutEnlargement: !allowUpscale});
-    renderedSize = {widthPx, heightPx};
-  } else {
-    // A finished composite's borders and text must survive the physical trim.
-    // Preserve its complete layout inside the supplier's safe area, with white
-    // outside it; fitting to the full bleed canvas would sacrifice edge content.
-    const inset = bleedPx + safePx;
-    const safeWidth = widthPx - 2 * inset, safeHeight = heightPx - 2 * inset;
-    const scale = Math.min(safeWidth / sourceWidth, safeHeight / sourceHeight);
-    const width = Math.max(1, Math.round(sourceWidth * scale)), height = Math.max(1, Math.round(sourceHeight * scale));
-    if (scale > 1 && !allowUpscale) fail('The image is below the product print resolution. Import a larger original.', 'KEEPSAKES_RESOLUTION_TOO_LOW');
-    const image = await sharp(normalized).resize(width, height, {fit: 'fill', withoutEnlargement: !allowUpscale}).png().toBuffer();
-    canvas = sharp({create: {width: widthPx, height: heightPx, channels: 3, background: '#ffffff'}})
-      .composite([{input: image, left: inset + Math.round((safeWidth - width) * customization.positionX), top: inset + Math.round((safeHeight - height) * customization.positionY)}]);
-    renderedSize = {widthPx: width, heightPx: height};
-    crop = {left: 0, top: 0, width: sourceWidth, height: sourceHeight};
-  }
+  const {crop,target}=photoLayout(sourceWidth,sourceHeight,spec,customization);
+  if(!allowUpscale&&(crop.width<target.width||crop.height<target.height))fail('The selected crop is below the product print resolution. Choose less zoom or a larger original.','KEEPSAKES_RESOLUTION_TOO_LOW');
+  const image=await sharp(normalized).extract(crop).resize(target.width,target.height,{fit:'fill',withoutEnlargement:!allowUpscale}).png().toBuffer();
+  const canvas=sharp({create:{width:widthPx,height:heightPx,channels:3,background:'#ffffff'}}).composite([{input:image,left:target.left,top:target.top}]);
+  const renderedSize={widthPx:target.width,heightPx:target.height};
   const buffer = await canvas.toColourspace('srgb').withMetadata({density: dpi}).png({compressionLevel: 9}).toBuffer();
   return {buffer, mimeType: 'image/png', sha256: crypto.createHash('sha256').update(buffer).digest('hex'),
     sourceSha256: crypto.createHash('sha256').update(bytes).digest('hex'),
@@ -112,18 +94,19 @@ export async function renderKeepsakesPrintAreas({areas} = {}) {
 // Production staff fit this reviewed crop to their current keychain/magnet stock.
 export async function renderVariableInsertArtwork({bytes,key,customization={},ratio}={}){
  if(!['keychain','magnet'].includes(key))fail('Only in-house keychains and magnets support production sizing.');
- const c=normalizeKeepsakesCustomization({fit:customization.fit,zoom:customization.zoom,positionX:customization.x??customization.positionX,positionY:customization.y??customization.positionY},{allowedFits:['contain','cover']});
+ const c=normalizeKeepsakesCustomization({...customization,fit:customization.fit,zoom:customization.zoom,positionX:customization.x??customization.positionX,positionY:customization.y??customization.positionY},{allowedFits:['contain','cover']});
  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>30*1024*1024)fail('Provide the authorized source image bytes.');
  const source=sharp(bytes,{limitInputPixels:MAX_PIXELS}),meta=await source.metadata();
  if(!['jpeg','png','webp'].includes(meta.format)||(meta.pages??1)>1)fail('Use a static photograph.');
- const normalized=await source.rotate().flatten({background:'#ffffff'}).toColourspace('srgb').png().toBuffer(),size=await sharp(normalized).metadata();
- let crop={left:0,top:0,width:size.width,height:size.height};
+ const normalized=await source.rotate().flop(c.flipX).flip(c.flipY).flatten({background:'#ffffff'}).toColourspace('srgb').png().toBuffer(),size=await sharp(normalized).metadata();
+ let crop=photoLayout(size.width,size.height,{widthPx:size.width,heightPx:size.height}, {...c,fit:'contain',imageScale:1}).crop;
  if(c.fit==='cover'){
   if(!Number.isFinite(ratio)||ratio<=0)fail('The approved product preview is required for this crop.');
-  let w=size.width,h=w/ratio;if(h>size.height){h=size.height;w=h*ratio;}
+  const selected={...crop};let w=selected.width,h=w/ratio;if(h>selected.height){h=selected.height;w=h*ratio;}
   w=Math.max(1,Math.floor(w/c.zoom));h=Math.max(1,Math.floor(h/c.zoom));
-  crop={left:Math.round((size.width-w)*c.positionX),top:Math.round((size.height-h)*c.positionY),width:w,height:h};
+  crop={left:selected.left+Math.round((selected.width-w)*c.positionX),top:selected.top+Math.round((selected.height-h)*c.positionY),width:w,height:h};
  }
- const buffer=await sharp(normalized).extract(crop).png().toBuffer();
+ let buffer=await sharp(normalized).extract(crop).png().toBuffer();
+ if(c.imageScale<1){const width=Math.max(1,Math.round(crop.width*c.imageScale)),height=Math.max(1,Math.round(crop.height*c.imageScale));const resized=await sharp(buffer).resize(width,height).png().toBuffer();buffer=await sharp({create:{width:crop.width,height:crop.height,channels:3,background:'#ffffff'}}).composite([{input:resized,left:Math.round((crop.width-width)/2),top:Math.round((crop.height-height)/2)}]).png().toBuffer();}
  return {buffer,sha256:crypto.createHash('sha256').update(buffer).digest('hex'),spec:null,crop,renderedSize:{widthPx:crop.width,heightPx:crop.height},productionSizing:'IN_HOUSE_AT_PRINT'};
 }

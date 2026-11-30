@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import pg from 'pg';
+test('manual whole-order shipping and delivery are atomic, idempotent, mode-isolated and independent of Shippo',{skip:!process.env.BOOKING_LIFECYCLE_TEST_DATABASE_URL,timeout:120000},async()=>{
+ const url=new URL(process.env.BOOKING_LIFECYCLE_TEST_DATABASE_URL);assert.ok(['localhost','127.0.0.1'].includes(url.hostname));assert.match(url.pathname,/_qa$/);
+ const bootstrap=new pg.Pool({connectionString:url.toString()}),schema='keepsakes_manual_'+crypto.randomBytes(5).toString('hex'),originalFetch=globalThis.fetch;let db,network=0;
+ try{
+ await bootstrap.query('CREATE SCHEMA '+schema);url.searchParams.set('options','-c search_path='+schema+',public');
+ Object.assign(process.env,{DATABASE_URL:url.toString(),APP_ENV:'test',NODE_ENV:'test',JWT_SECRET:'synthetic-live-qa-jwt-only',INTEGRATION_SECRET_KEY:'synthetic-live-qa-encryption-only',EMAIL_PROVIDER:'development',EMAIL_FROM:'notify@example.invalid',CLIENT_ORIGIN:'http://localhost:5173',GALLERY_PUBLIC_ORIGIN:'http://localhost:5173',GALLERY_ENABLED:'true',SMS_PROVIDER:'none'});
+ globalThis.fetch=async()=>{network++;throw Error('External network forbidden by live-mode QA');};
+ db=await import('../server/src/db/pool.js');const {query,transaction}=db,one=async(sql,args)=>(await query(sql,args)).rows[0];
+ for(const file of (await fs.readdir(new URL('../server/migrations/',import.meta.url))).filter(n=>/^\d{3}_.*\.sql$/.test(n)).sort())await transaction(async()=>query(await fs.readFile(new URL('../server/migrations/'+file,import.meta.url),'utf8')));
+ const rectangular=(await query("SELECT catalogue_key,variants FROM keepsakes_products WHERE catalogue_key IN('magnet','jacketed-print','framed-photo','acrylic-display')")).rows;
+ for(const p of rectangular){assert.ok(p.variants.some(v=>v.orientation==='PORTRAIT'));assert.ok(p.variants.some(v=>v.orientation==='LANDSCAPE'));assert.equal(new Set(p.variants.map(v=>v.id)).size,p.variants.length);const a=p.variants.find(v=>v.orientation==='PORTRAIT'),b=p.variants.find(v=>v.orientation==='LANDSCAPE');assert.equal(a.printSpec.widthPx,b.printSpec.heightPx);assert.equal(a.printSpec.heightPx,b.printSpec.widthPx);}
+ const square=(await query("SELECT variants FROM keepsakes_products WHERE catalogue_key='keychain'")).rows[0];assert.equal(square.variants.length,1);
+ const {encryptSecretJson}=await import('../server/src/services/integration-secrets.js');
+ const {manualShipOrder,confirmManualDelivery}=await import('../server/src/services/keepsakes-manual-shipping-service.js');
+ const {shippingConfiguration,quoteShippoShipping}=await import('../server/src/services/keepsakes-shipping-service.js');
+ const {keepsakesShippingPreset}=await import('../shared/keepsakes-shipping-presets.js');
+ const adminService=await import('../server/src/services/keepsakes-admin-service.js');
+ const user=await one("INSERT INTO users(name,email,password_hash) VALUES('Manual QA Admin','manual-admin@example.invalid','not-a-login') RETURNING id"),admin={...user,roles:['ADMIN'],permissions:['*']};
+ const client=await one("INSERT INTO clients(name,email,client_type) VALUES('Manual QA Client','manual-client@example.invalid','CORPORATE') RETURNING id"),event=await one("INSERT INTO events(event_name,event_type,event_date,client_id) VALUES('Manual QA','CORPORATE','2035-11-18',$1) RETURNING id",[client.id]),album=await one("INSERT INTO gallery_albums(event_id,title) VALUES($1,'Manual QA Gallery') RETURNING id",[event.id]);
+ const address={name:'Synthetic Recipient',address1:'1 Test Street',city:'Chicago',state:'IL',zip:'60601',country:'US'};
+ const contact=encryptSecretJson({email:'buyer@example.invalid',shippingAddress:address});
+ const items=['keychain','magnet'].map(key=>({units:1,quantity:1,product:{key,title:key,provider:'IN_HOUSE',retailCents:100},assets:[],variant:{id:'standard',label:'Standard'}}));
+ const config=shippingConfiguration.parse({...keepsakesShippingPreset(),enabled:true,rateSource:'ADMIN_REFERENCE',referenceNote:'Synthetic Shippo dashboard reference',referenceRates:[{id:'small',carrier:'USPS',service:'Ground Advantage',maxWeightOz:16,amountCents:650,states:[]}]});
+ const priced=await quoteShippoShipping(items,address,{...config,version:'synthetic'});assert.equal(priced.provider,'ADMIN_REFERENCE');assert.equal(priced.parcels.length,1);assert.equal(priced.parcels[0].rate.cents,650);assert.equal(network,0);
+ const snapshot={items,shipping:priced};
+ const make=async(mode='TEST')=>{const quote=await one('INSERT INTO keepsakes_quotes(album_id,scope_hash,snapshot,contact_ciphertext,subtotal_cents,shipping_cents,tax_cents,total_cents,checkout_ready) VALUES($1,$2,$3,$4,200,650,0,850,true) RETURNING id',[album.id,crypto.randomBytes(32).toString('hex'),JSON.stringify(snapshot),contact]);const order=await one("INSERT INTO keepsakes_orders(quote_id,album_id,token_hash,contact_ciphertext,snapshot,subtotal_cents,shipping_cents,tax_cents,total_cents,mode,paid_at,status) VALUES($1,$2,$3,$4,$5,200,650,0,850,$6,now(),'FULFILLED') RETURNING *",[quote.id,album.id,crypto.randomBytes(32).toString('hex'),contact,JSON.stringify(snapshot),mode]);for(const i of [0,1])await query("INSERT INTO keepsakes_fulfillments(order_id,item_index,provider,status) VALUES($1,$2,'IN_HOUSE','FULFILLED')",[order.id,i]);await query("INSERT INTO keepsakes_fulfillments(order_id,item_index,provider,status) VALUES($1,2,'LOB','REQUIRES_REVIEW')",[order.id]);return order;};
+ const order=await make(),tracking={carrier:'USPS',trackingNumber:'SYNTHETIC123',trackingUrl:'https://example.invalid/tracking/123'};
+ await assert.rejects(manualShipOrder(order.id,{confirmed:false,tracking},admin));
+ await query("UPDATE keepsakes_fulfillments SET status='IN_PRODUCTION' WHERE order_id=$1 AND item_index=1",[order.id]);
+ await assert.rejects(manualShipOrder(order.id,{confirmed:true,tracking},admin),{code:'KEEPSAKES_MANUAL_SHIPPING_REVIEW'});assert.equal((await one('SELECT count(*)::int n FROM keepsakes_manual_shipments')).n,0);
+ await query("UPDATE keepsakes_fulfillments SET status='FULFILLED' WHERE order_id=$1 AND item_index=1",[order.id]);
+ await query("INSERT INTO keepsakes_shippo_labels(order_id,parcel_index,status,rate) VALUES($1,0,'UNKNOWN','{}')",[order.id]);
+ await assert.rejects(manualShipOrder(order.id,{confirmed:true,tracking},admin),{code:'KEEPSAKES_MANUAL_SHIPPING_REVIEW'});
+ await query("UPDATE keepsakes_shippo_labels SET status='QUOTED' WHERE order_id=$1",[order.id]);
+ await Promise.all([manualShipOrder(order.id,{confirmed:true,tracking},admin),manualShipOrder(order.id,{confirmed:true,tracking},admin)]);
+ assert.equal((await one('SELECT count(*)::int n FROM keepsakes_manual_shipments')).n,1);
+ assert.equal((await one("SELECT count(*)::int n FROM keepsakes_fulfillments WHERE order_id=$1 AND status='SHIPPED'",[order.id])).n,2);
+ assert.equal((await one("SELECT status FROM keepsakes_fulfillments WHERE order_id=$1 AND provider='LOB'",[order.id])).status,'REQUIRES_REVIEW');
+ assert.equal((await one('SELECT shipping_cents FROM keepsakes_orders WHERE id=$1',[order.id])).shipping_cents,650);
+ assert.ok((await adminService.keepsakesAdminOrder(order.id,admin)).manualShipment);
+ await assert.rejects(manualShipOrder(order.id,{confirmed:true,tracking:{...tracking,trackingNumber:'DIFFERENT'}},admin));
+ await confirmManualDelivery(order.id,{confirmed:true},admin);await confirmManualDelivery(order.id,{confirmed:true},admin);
+ assert.equal((await one("SELECT count(*)::int n FROM keepsakes_fulfillments WHERE order_id=$1 AND provider='IN_HOUSE' AND status='COMPLETE'",[order.id])).n,2);
+ assert.equal((await one("SELECT count(*)::int n FROM keepsakes_events WHERE order_id=$1 AND action='order_shipped'",[order.id])).n,1);
+ assert.equal((await one("SELECT count(*)::int n FROM keepsakes_events WHERE order_id=$1 AND action='order_delivered'",[order.id])).n,1);
+ const live=await make('LIVE');await assert.rejects(manualShipOrder(live.id,{confirmed:true,tracking},admin),{code:'KEEPSAKES_MODE_MISMATCH'});
+ assert.equal(network,0,'Manual shipping must never call a carrier, payment or mail provider');
+ }finally{globalThis.fetch=originalFetch;if(db)await db.pool.end();await bootstrap.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await bootstrap.end();}
+});
