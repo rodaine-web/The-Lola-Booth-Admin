@@ -1,0 +1,24 @@
+.sales-revenue-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  margin: .5rem 0;
+}
+.sales-revenue-totals > * {
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+  padding: .5rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: #faf7f2;
+  border: 1px solid #e9dfd3;
+  border-radius: .5rem;
+}
+.sales-revenue-totals button[aria-pressed="true"] { border-color: #816341; }
+.sales-revenue-totals span { font-size: .75rem; overflow-wrap: anywhere; }
+.sales-revenue-totals i { display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; margin-right: .25rem; }
+.sales-revenue-records { margin-top: .75rem; padding: .75rem; border: 1px solid #e9dfd3; border-radius: .5rem; }
+.sales-revenue-records ul { list-style: none; margin: .75rem 0 0; padding: 0; max-height: 18rem; overflow: auto; }
+.sales-revenue-records li { display: flex; justify-content: space-between; gap: .5rem; padding: .35rem 0; border-bottom: 1px solid #e9dfd3; }

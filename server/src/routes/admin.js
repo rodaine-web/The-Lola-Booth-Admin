@@ -1,3 +1,4 @@
+import { revenueDefinitions, salesRevenue } from '../services/sales-revenue-service.js';
 import {catalogDurationPatch} from '../../../shared/catalog-package-duration.js';
 import {keepsakesSalesReport} from '../services/keepsakes-sales-report-service.js';
 import {clientOpportunities,opportunityPreview,reopenOpportunity,closeOpportunity,bookingHandoffPreview,repairBookingHandoff} from '../services/opportunity-lifecycle-service.js';
@@ -2804,6 +2805,7 @@ adminRouter.get("/analytics", requirePermission("read:analytics"), asyncHandler(
   const metrics=Object.fromEntries(dashboard.groups.flatMap(g=>g.metrics).map(m=>[m.key,m.value]));
   res.json({
     summary: {leads:metrics.new_leads,bookings:metrics.bookings_won,booked_revenue:metrics.booked_revenue,collected_revenue:metrics.collected_revenue,outstanding_balance:metrics.outstanding_balance,average_booking_value:metrics.average_booking_value},
+    sales: dashboard.sales,
     commerce:await keepsakesSalesReport({user:req.user,range:dashboard.sqlRange,bookingCollected:metrics.collected_revenue}),
     range:dashboard.sqlRange,
     metricDefinitions:dashboard.metricDefinitions,
@@ -2965,6 +2967,15 @@ adminRouter.post('/invoices/:id/revoke-access',requirePermission('write:finance'
  await writeAudit({req,action:'invoice_access_revoked',entity:'invoice',entityId:row.id});res.json(row);
 }));
 
+adminRouter.get('/dashboard/sales-records',requirePermission('read:finance'),asyncHandler(async(req,res)=>{
+  const {from,to,category,bucket}=z.object({
+    from:z.string().datetime(),to:z.string().datetime(),category:z.enum(Object.keys(revenueDefinitions)),
+    bucket:z.string().regex(/^\d{4}-\d{2}(-\d{2}( \d{2}:00)?)?$/).optional()
+  }).parse(req.query);
+  const timezone=(await query('SELECT timezone FROM business_settings LIMIT 1')).rows[0]?.timezone||'America/Chicago';
+  const format=bucket?.length===7?'YYYY-MM':bucket?.length===16?'YYYY-MM-DD HH24:00':'YYYY-MM-DD';
+  res.json(await salesRevenue([from,to],timezone,format,{category,bucket}));
+}));
 adminRouter.get('/dashboard/revenue-records',requirePermission('read:finance'),asyncHandler(async(req,res)=>res.json(await revenueRecords(req.query))));
 
 adminRouter.get('/data-review',requirePermission('read:settings'),asyncHandler(async(req,res)=>res.json(await reviewData(req.query,req.user))));
