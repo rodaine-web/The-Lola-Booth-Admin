@@ -1,3 +1,4 @@
+import {catalogDurationPatch} from '../../../shared/catalog-package-duration.js';
 import {keepsakesSalesReport} from '../services/keepsakes-sales-report-service.js';
 import {clientOpportunities,opportunityPreview,reopenOpportunity,closeOpportunity,bookingHandoffPreview,repairBookingHandoff} from '../services/opportunity-lifecycle-service.js';
 import {keepsakeStationProposalInput} from '../../../shared/keepsake-station-input.js';
@@ -2305,10 +2306,12 @@ adminRouter.patch("/packages/:id", requirePermission("write:content"), validate(
   if (!before.rows[0]) throw notFound("Package");
   if (before.rows[0].website_status === "PUBLISHED" || req.body.website_status === "PUBLISHED") assertCanPublish(req);
   const updated = await transaction(async (client) => {
-    const fields = Object.keys(cleanPatch(req.body, ["name", "description", "short_description", "starting_price", "currency", "active", "featured", "most_popular", "display_order", "duration", "included_hours", "default_deposit", "proposal_description", "website_description", "show_on_website", "website_short_description", "website_image_media_id", "website_display_order", "website_featured", "website_key", "experience_id", "pricing_mode", "website_features", "website_custom_heading", "website_home_description", "website_status"]));
+    let duration;try{duration=catalogDurationPatch(before.rows[0],req.body);}catch(error){throw new AppError(error.message,422,'PACKAGE_DURATION_INVALID');}
+    const patch={...req.body,...duration};
+    const fields = Object.keys(cleanPatch(patch, ["name", "description", "short_description", "starting_price", "currency", "active", "featured", "most_popular", "display_order", "duration", "included_hours", "default_deposit", "proposal_description", "website_description", "show_on_website", "website_short_description", "website_image_media_id", "website_display_order", "website_featured", "website_key", "experience_id", "pricing_mode", "website_features", "website_custom_heading", "website_home_description", "website_status", ...(duration.pricing_profile?["pricing_profile"]:[])]));
     if (!fields.length) throw new AppError("No supported fields to update.", 400, "NO_FIELDS");
     if (req.body.most_popular) await enforceMostPopular(client, req.params.id, true, req.body.experience_id ?? before.rows[0].experience_id);
-    const values = fields.map((field) => field === "website_features" ? JSON.stringify(req.body[field]) : req.body[field]);
+    const values = fields.map((field) => ["website_features","pricing_profile"].includes(field) ? JSON.stringify(patch[field]) : patch[field]);
     values.push(req.params.id);
     const result = await client.query(`UPDATE packages SET ${fields.map((field, i) => `${field}=$${i + 1}`).join(", ")}, updated_at=now() WHERE id=$${values.length} AND deleted_at IS NULL RETURNING *`, values);
     return (await client.query("SELECT * FROM packages WHERE id=$1", [req.params.id])).rows[0];
