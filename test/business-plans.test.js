@@ -19,7 +19,8 @@ test('all four additional-experience discount scenarios and undefined combinatio
  assert.equal(quote('EVENT',['glam','360','mirror','vogue'],['glam'],{additionalDiscountPercent:0}).status,'PRICED');
 });
 test('internal rates require Admin, exact included count, consistent tier and a scoped Campaign schedule',()=>{
- assert.throws(()=>quote('EVENT_PREMIUM',['glam'],['glam']),/exactly 2/);
+ assert.equal(quote('EVENT_PREMIUM',['glam'],['glam']).businessPlan.includedCount,1);
+ assert.throws(()=>quote('EVENT_PREMIUM',['glam','360'],['glam']),/exactly 2/);
  const q=quote('CAMPAIGN',['glam','360'],['glam','360'],{coverageHours:10,scope:'Base day 10 hours. Each eligible experience has 750 prints; extra dates quoted separately.'});assert.equal(q.entitlements[0].serviceHours,10);
  assert.throws(()=>calculateCatalogQuote({version:'qa',eventCategory:'PROFESSIONAL',selections:[{packageId:'glam:EVENT'}]},catalog),/Admin quotation/);
  const customer=customerPricing(q);assert.equal(customer.businessPlan,undefined);assert.equal(customer.catalogKey,undefined);assert.equal(customer.entitlements[0].tier,undefined);assert.ok(customer.lines.every(l=>l.originalUnitPriceCents===undefined));
@@ -38,4 +39,23 @@ test('digital-only business print overrides require an audited Admin approval an
  const input={version:'qa',eventCategory:'PROFESSIONAL',customerType:'BUSINESS',selections:[{packageId:p.id,prints:0}],businessPlan:{includedPackageIds:[p.id]},override:{travelAmountCents:0,reason:'Vogue printer capability not assigned; digital delivery agreed',printApprovals:[{packageId:p.id,selectedPrints:0,unlimitedPrints:false,amountCents:0}]}};
  const q=calculateCatalogQuote(input,catalog,{admin:true,simpleAdmin:true});assert.equal(q.serviceTotalCents,129900);assert.equal(q.entitlements[0].selectedPrints,0);assert.ok(q.entitlements[0].featureLabels.some(f=>f.includes('no physical prints')));
  assert.throws(()=>calculateCatalogQuote({...input,override:{travelAmountCents:0}},catalog,{admin:true,simpleAdmin:true}),/audited business print override/);
+});
+
+
+test('one 360 experience can use every business tier at full rate without adding another experience',()=>{
+ for(const tier of ['EVENT','EVENT_PLUS','EVENT_PREMIUM','ACTIVATION','CAMPAIGN']){
+  const q=quote(tier,['360'],['360']);
+  assert.equal(q.status,'PRICED');assert.equal(q.entitlements.length,1);
+  assert.equal(q.businessPlan.includedCount,1);assert.equal(q.businessPlan.additionalCount,0);
+  assert.equal(q.businessPlan.discountPercent,0);
+  assert.equal(q.serviceTotalCents,packages.find(p=>p.id==='360:'+tier).starting_price*100);
+ }
+});
+test('included choices follow actual selected packages and recover when an experience is removed',async()=>{
+ const {businessIncludedPackageIds}=await import('../shared/business-plans.js');
+ assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['360'],['glam','360']),['360']);
+ assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['360'],[]),['360']);
+ assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['360','mirror'],['glam']),['360','mirror']);
+ assert.deepEqual(businessIncludedPackageIds('EVENT',['glam','360'],['360']),['360']);
+ assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['glam','360','mirror'],['mirror','glam']),['mirror','glam']);
 });
