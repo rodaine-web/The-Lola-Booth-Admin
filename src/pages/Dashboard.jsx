@@ -1,3 +1,4 @@
+import SalesRevenueChart from "../components/SalesRevenueChart.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { GALLERY_ENABLED } from "../utils/features.js";
 import AsyncState from "../components/AsyncState.jsx";
@@ -10,8 +11,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
-  ResponsiveContainer, Tooltip, XAxis, YAxis
+  Cell, Pie, PieChart, ResponsiveContainer, Tooltip
 } from "recharts";
 import { api } from "../api/client.js";
 import { sourceHref, metricHref } from "../utils/dashboard-links.js";
@@ -70,11 +70,6 @@ export default function Dashboard() {
     (data?.groups||[]).flatMap(group=>group.metrics||[]).map(metric=>[metric.key,metric])
   ),[data]);
 
-  const salesTrend=useMemo(()=>(data?.trends||[]).map(row=>({
-    ...row,
-    label:trendLabel(row.bucket)
-  })),[data]);
-
   if(error)return <main className="page"><AsyncState error={error} onRetry={()=>setRevision(v=>v+1)} noun="dashboard"/></main>;
   if(!data)return <main className="page"><AsyncState loading noun="dashboard"/></main>;
 
@@ -82,7 +77,7 @@ export default function Dashboard() {
     ["upcoming_events","Upcoming Events",CalendarDays],
     ["new_leads","New Leads",UsersRound],
     ["proposals_sent","Proposals Sent",FileText],
-    ["collected_revenue","Revenue",CircleDollarSign]
+    ["collected_revenue","Cash Collected",CircleDollarSign]
   ];
 
   const sourceTotal=(data.leadSources||[]).reduce((total,row)=>total+Number(row.leads||0),0);
@@ -113,20 +108,10 @@ export default function Dashboard() {
       <section className="dashboard-main-grid">
         <article className="panel dashboard-chart-card">
           <div className="dashboard-card-heading">
-            <div><h2>Sales Overview</h2><p>Booked and collected revenue over time.</p></div>
+            <div><h2>Sales Overview</h2><p>Booking payments, completed events, and delivered products.</p></div>
             <label className="dashboard-period"><span className="sr-only">Dashboard period</span><select aria-label="Dashboard period" value={range} onChange={event=>setSearchParams({range:event.target.value})}>{ranges.map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
           </div>
-          <ResponsiveContainer width="100%" height={186}>
-            <BarChart data={salesTrend} barGap={5} margin={{top:12,right:4,left:-18,bottom:0}}>
-              <CartesianGrid stroke="#eef0f4" vertical={false}/>
-              <XAxis dataKey="label" tick={{fontSize:11,fill:"#697089"}} axisLine={false} tickLine={false}/>
-              <YAxis tick={{fontSize:10,fill:"#697089"}} axisLine={false} tickLine={false} tickFormatter={v=>v>=1000?`$${v/1000}K`:formatMoney(v)}/>
-              <Tooltip formatter={v=>formatMoney(v)} cursor={{fill:"#f6f7fa"}}/>
-              <Bar isAnimationActive={false} dataKey="booked_revenue" name="Booked revenue" fill="#ceb496" radius={[2,2,0,0]} maxBarSize={15}/>
-              <Bar isAnimationActive={false} dataKey="collected_revenue" name="Collected revenue" fill="#171717" radius={[2,2,0,0]} maxBarSize={15}/>
-            </BarChart>
-          </ResponsiveContainer>
-          <div className="chart-key"><span><i style={{background:"#ceb496"}}/>Booked revenue</span><span><i style={{background:"#171717"}}/>Collected revenue</span></div>
+          <SalesRevenueChart sales={data.sales} period={data.sqlRange} canDrill={can("read:finance")}/>
         </article>
 
         <article className="panel dashboard-source-card">
@@ -151,6 +136,23 @@ export default function Dashboard() {
         </article>
       </section>
 
+      {can("read:events") && data.upcomingEvents?.length>0 && <article className="panel">
+        <div className="dashboard-card-heading">
+          <div><h2>Upcoming Event Readiness</h2><p>Planning, creative, staffing and equipment checks for the next 30 days.</p></div>
+          <Link to="/events/calendar">View Calendar <ArrowRight size={14}/></Link>
+        </div>
+        <div className="dashboard-list">
+          {data.upcomingEvents.slice(0,5).map(event=>{
+            const readiness=event.operational_readiness;
+            const blocker=readiness.items.find(item=>item.required && item.status==="INCOMPLETE" && item.severity==="CRITICAL")
+              || readiness.items.find(item=>item.required && item.status==="INCOMPLETE");
+            return <Link key={event.id} to={`/events/events/${event.id}`}>
+              <div><strong>{event.event_name}</strong><small>{formatDateOnly(String(event.event_date).slice(0,10))}</small></div>
+              <span>{blocker?.label || "Ready"}</span><strong>{readiness.score}%</strong>
+            </Link>;
+          })}
+        </div>
+      </article>}
       <section className="dashboard-bottom-grid">
         <article className="panel">
           <div className="dashboard-card-heading"><h2>Recent Leads</h2><Link to="/sales/leads">View All <ArrowRight size={14}/></Link></div>
@@ -188,5 +190,3 @@ export default function Dashboard() {
 function firstName(name=""){return name.trim().split(/\s+/)[0]||"";}
 function initials(name=""){return name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]?.toUpperCase()).join("")||"LO";}
 function relativeTime(value){const diff=Date.now()-new Date(value).getTime();const hours=Math.floor(diff/3600000);if(hours<1)return"Just now";if(hours<24)return`${hours} hr ago`;const days=Math.floor(hours/24);return`${days} day${days===1?"":"s"} ago`;}
-
-function trendLabel(bucket){const raw=String(bucket||""),date=new Date(`${raw.length===7?raw+"-01":raw}T12:00:00Z`);return Number.isNaN(date.getTime())?raw:date.toLocaleDateString("en-US",{month:"short",...(raw.length>7?{day:"numeric"}:{})});}

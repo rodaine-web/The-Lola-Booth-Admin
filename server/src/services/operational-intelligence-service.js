@@ -1,3 +1,4 @@
+import { revenueDefinitions, salesRevenue, salesBucketFormat } from './sales-revenue-service.js';
 import {getEventOperations,userCanAccessEvent} from "./event-operations-service.js";
 import {dashboardReadiness} from "../utils/dashboard-readiness.js";
 import { query as rawQuery } from "../db/pool.js";
@@ -25,14 +26,16 @@ export async function getOperationalDashboard({ range = "today", user, now = new
   const comparison = ranges.comparisons[comparisonForRange[range] || "previousDay"];
   const params = rangeParams(selected);
   const comparisonParams = rangeParams(comparison);
-  const [current, previous, lists, trends, funnel, leadSources, performers] = await Promise.all([
+  const [current, previous, lists, trends, funnel, leadSources, performers, sales, previousSales] = await Promise.all([
     dashboardMetrics(params),
     dashboardMetrics(comparisonParams),
     dashboardLists(params, range, user, ranges.today),
     revenueTrend(params, range),
     salesFunnel(params),
     leadSourcePerformance(params),
-    topPerformers(params)
+    topPerformers(params),
+    salesRevenue(params, settings.timezone, salesBucketFormat(range)),
+    salesRevenue(comparisonParams, settings.timezone, salesBucketFormat(range))
   ]);
 
   const quality=(await rawQuery("SELECT count(*)::int AS unreviewed FROM leads WHERE data_classification='UNREVIEWED' AND deleted_at IS NULL")).rows[0];
@@ -44,7 +47,8 @@ export async function getOperationalDashboard({ range = "today", user, now = new
     sqlRange: toSqlRange(selected),
     comparisonRange: toSqlRange(comparison),
     generatedAt: new Date().toISOString(),
-    groups: groupMetrics(current, previous),
+    groups: groupMetrics({...current,...sales.totals}, {...previous,...previousSales.totals}),
+    sales,
     trends,
     funnel,
     leadSources,
@@ -382,7 +386,8 @@ function groupMetrics(current, previous) {
       metric("average_booking_value", "Average Booking Value", current, previous, "/finance/invoices", "money")
     ]),
     group("Revenue", [
-      metric("booked_revenue", "Booked Revenue", current, previous, "/events/events", "money"),
+      ...Object.keys(revenueDefinitions).map((key,index)=>metric(key, ["Booked Revenue","Earned Booking Revenue","Product Revenue"][index], current, previous, "/insights/analytics", "money")),
+      metric("booked_revenue", "Contracted Booking Value", current, previous, "/events/events", "money"),
       metric("collected_revenue", "Collected Revenue", current, previous, "/finance/payments", "money"),
       metric("outstanding_balance", "Outstanding Balance", current, previous, "/finance/invoices?balance=open", "money"),
       metric("deposits_collected", "Deposits Collected", current, previous, "/finance/payments", "money"),
@@ -489,10 +494,11 @@ function redactForRole(event, user) {
 
 function metricDefinitions() {
   return {
+    ...revenueDefinitions,
     booked_revenue: "Booked revenue is the sum of booking totals created in the selected period. It does not count draft proposals as revenue.",
     collected_revenue: "Collected revenue is successful net payments minus refunded amounts in the selected period.",
     conversion_rate: "Conversion rate is bookings won divided by new leads in the selected period.",
-    average_booking_value: "Average booking value is booked revenue divided by bookings won.",
+    average_booking_value: "Average booking value is contracted booking value divided by bookings won.",
     outstanding_balance: "Outstanding balance is the current unpaid amount on non-void invoices, independent of selected period."
   };
 }
