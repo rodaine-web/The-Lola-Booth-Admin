@@ -1,4 +1,3 @@
-import KeepsakesEventLayouts from './KeepsakesEventLayouts.jsx';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import { photoLayout } from '../../shared/keepsakes-photo-layout.js';
@@ -199,7 +198,6 @@ export default function KeepsakesLayoutProof({ albumId }) {
     finally { setBusy(false); }
   }
   return <section className="panel keepsakes-layout-proof">
-    <KeepsakesEventLayouts base={base} captures={captures}/>
     <h2>Keepsakes Layout Proof</h2>
     <p>Choose one booth strip and its matching photos. These files stay in this browser session.</p>
     <div className="keepsakes-layout-columns">
