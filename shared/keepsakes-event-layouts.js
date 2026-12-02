@@ -16,3 +16,5 @@ export const layoutOrientations = ['portrait', 'landscape'];
 export const reusableLayoutProducts = ['framed-photo', 'jacketed-print', 'acrylic-display', 'premium-acrylic', 'metal-print'];
 
 export const multiPhotoLayoutProducts = [...reusableLayoutProducts, 'photo-book', 'album'];
+
+export const sharedPrintLayoutProduct = 'shared-print';

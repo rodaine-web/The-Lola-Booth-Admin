@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
-import { layoutOrientations, layoutProducts, multiPhotoLayoutProducts, reusableLayoutProducts } from '../../shared/keepsakes-event-layouts.js';
+import { layoutOrientations, layoutProducts, multiPhotoLayoutProducts, reusableLayoutProducts, sharedPrintLayoutProduct } from '../../shared/keepsakes-event-layouts.js';
 
 function encodePng(file) {
   return new Promise((resolve, reject) => {
@@ -34,7 +34,9 @@ export default function KeepsakesEventLayouts({ base }) {
     }}>Retry</button></p>}
     {!layouts && !error && <p role="status">Loading products…</p>}
     {layouts && <div>
-      {Object.entries(layoutProducts).map(([product, label]) => {
+      <SharedPrintLayouts path={path} layouts={layouts}
+        onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>
+      {Object.entries(layoutProducts).filter(([product]) => !reusableLayoutProducts.includes(product)).map(([product, label]) => {
         const multiple = multiPhotoLayoutProducts.includes(product);
         const options = layoutOrientations.flatMap(orientation =>
           Array.from({ length: multiple ? 4 : 1 }, (_, index) => {
@@ -47,23 +49,109 @@ export default function KeepsakesEventLayouts({ base }) {
         if (layouts[product] || product === 'keychain') options.push([product, 'square']);
         return <fieldset key={product}>
           <legend>{label}</legend>
-          {options.map(([variant, orientation]) => {
-            const suffix = variant.slice(product.length);
-            const sources = suffix && reusableLayoutProducts.includes(product)
-              ? reusableLayoutProducts.filter(item => item !== product)
-                .map(item => layouts[item + suffix]).filter(source => source?.approved_at)
-              : [];
-            return <LayoutOption key={variant} layout={layouts[variant]} name={orientation} sources={sources}
+          {options.map(([variant, orientation]) =>
+            <LayoutOption key={variant} layout={layouts[variant]} name={orientation}
               accessibleName={`${label} ${orientation}`} path={`${path}/${encodeURIComponent(variant)}`}
-              onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>;
-          })}
+              onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>)}
         </fieldset>;
       })}
     </div>}
   </section>;
 }
 
-function LayoutOption({ name, accessibleName, path, layout, sources, onSaved }) {
+function sharedVariant(orientation, count) {
+  return `${sharedPrintLayoutProduct}:${orientation}${count === '1' ? '' : `:${count}`}`;
+}
+
+function SharedPrintLayouts({ path, layouts, onSaved }) {
+  const [pending, setPending] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const keys = pending.map(item => sharedVariant(item.orientation, item.count));
+  const duplicate = new Set(keys).size !== keys.length;
+
+  async function choose(files) {
+    setBusy(true);
+    setMessage('');
+    const items = [];
+    const rejected = [];
+    for (const file of files) {
+      try {
+        if (file.size > 6_250_000 || !/\.png$/i.test(file.name)) throw new Error();
+        const bitmap = await createImageBitmap(file);
+        const { width, height } = bitmap;
+        bitmap.close();
+        if (width === height || width * height > 16_000_000) throw new Error();
+        const orientation = width > height ? 'landscape' : 'portrait';
+        const count = file.name.match(/(?:^|[^a-z0-9])([1-4])[-_ ]*photos?(?:[^a-z0-9]|$)/i)?.[1] ?? '';
+        items.push({ file, orientation, count });
+      } catch {
+        rejected.push(file.name);
+      }
+    }
+    setPending(items);
+    if (rejected.length) setMessage(`Choose portrait or landscape PNGs under 6.25 MB and up to 16 megapixels. Skipped ${rejected.join(', ')}.`);
+    setBusy(false);
+  }
+
+  async function upload(event) {
+    event.preventDefault();
+    if (duplicate || pending.some(item => !item.count)) return;
+    setBusy(true);
+    const failed = [];
+    for (const item of pending) {
+      const variant = sharedVariant(item.orientation, item.count);
+      try {
+        const { layout } = await api.put(`${path}/${encodeURIComponent(variant)}`, {
+          png: await encodePng(item.file), revision: layouts[variant]?.revision ?? null
+        });
+        onSaved(layout);
+      } catch (error) {
+        failed.push({ ...item, error: error.message });
+      }
+    }
+    const saved = pending.length - failed.length;
+    setMessage(`${saved} of ${pending.length} layouts saved.`);
+    setPending(failed);
+    setBusy(false);
+  }
+
+  return <fieldset>
+    <legend>4×6 and 6×4 Layouts</legend>
+    <p>Shared by framed photos, photo jackets, simple and premium acrylic blocks, and metal prints.</p>
+    <form onSubmit={upload}>
+      <label>Select PNGs <input type="file" accept="image/png,.png" multiple disabled={busy}
+        onChange={event => {
+          const files = Array.from(event.target.files);
+          event.target.value = '';
+          if (files.length) choose(files);
+        }}/></label>
+      {pending.map((item, index) => <div key={index}>
+        <span>{item.file.name} · {item.orientation}</span>
+        <label> Photo count <select value={item.count} required disabled={busy}
+          onChange={event => setPending(current => current.map((row, position) =>
+            position === index ? { ...row, count: event.target.value, error: '' } : row))}>
+          <option value="">Choose</option>
+          {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}</option>)}
+        </select></label>
+        {item.count && layouts[keys[index]] && <span> · Replaces saved PNG</span>}
+        <button type="button" disabled={busy} onClick={() => setPending(current => current.filter((_, position) => position !== index))}>Remove file</button>
+        {item.error && <p role="alert">{item.error}</p>}
+      </div>)}
+      {duplicate && <p role="alert">Choose a different photo count or remove duplicate files for the same orientation.</p>}
+      {pending.length > 0 && <button disabled={busy || duplicate || pending.some(item => !item.count)}>Upload {pending.length} PNGs</button>}
+      {message && <p role="status">{message}</p>}
+    </form>
+    {layoutOrientations.flatMap(orientation => ['1', '2', '3', '4'].map(count => {
+      const variant = sharedVariant(orientation, count);
+      const name = `${orientation === 'portrait' ? '4×6 portrait' : '6×4 landscape'} · ${count} photo${count === '1' ? '' : 's'}`;
+      return layouts[variant] && <LayoutOption key={variant} layout={layouts[variant]} name={name}
+        accessibleName={name} path={`${path}/${encodeURIComponent(variant)}`} onSaved={onSaved} shared/>;
+    }))}
+  </fieldset>;
+}
+
+function LayoutOption({ name, accessibleName, path, layout, onSaved, shared = false }) {
   const picker = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,19 +180,14 @@ function LayoutOption({ name, accessibleName, path, layout, sources, onSaved }) 
     };
   }, [path, revision, showPreview]);
 
-  async function update(file, source) {
+  async function update(file) {
     setBusy(true);
     setError('');
     try {
       const revision = layout?.revision ?? null;
-      let result;
-      if (source) {
-        result = await api.post(`${path}/reuse`, { source: source.variant, sourceRevision: source.revision, revision });
-      } else if (file) {
-        result = await api.put(path, { png: await encodePng(file), revision });
-      } else {
-        result = await api.patch(path, { revision });
-      }
+      const result = file
+        ? await api.put(path, { png: await encodePng(file), revision })
+        : await api.patch(path, { revision });
       onSaved(result.layout);
     } catch (error) {
       setError(error.status === 409 ? 'This product changed. Refresh the page and try again.' : error.message);
@@ -114,12 +197,12 @@ function LayoutOption({ name, accessibleName, path, layout, sources, onSaved }) 
   }
 
   return <div>
-    <label>
+    {shared ? <span>{name}{enabled ? '' : ' · Disabled'}</span> : <label>
       <input type="checkbox" aria-label={accessibleName} checked={enabled} disabled={busy} onChange={() => {
         if (enabled) update();
         else picker.current.click();
       }}/> {name}
-    </label>
+    </label>}
     <input ref={picker} type="file" accept="image/png,.png" hidden onChange={event => {
       const file = event.target.files[0];
       event.target.value = '';
@@ -130,23 +213,14 @@ function LayoutOption({ name, accessibleName, path, layout, sources, onSaved }) 
       }
       update(file);
     }}/>
-    {!enabled && sources.length > 0 && <select aria-label={`Reuse a layout for ${accessibleName}`}
-      value="" disabled={busy} onChange={event => {
-        const source = sources.find(item => item.variant === event.target.value);
-        if (source) update(null, source);
-      }}>
-      <option value="" disabled>Use an uploaded layout</option>
-      {sources.map(source => <option key={source.variant} value={source.variant}>
-        {layoutProducts[source.variant.split(':')[0]]}
-      </option>)}
-    </select>}
     {layout && <>
       <button type="button" disabled={busy} onClick={() => {
         setPreview(null);
         setError('');
         setShowPreview(!showPreview);
       }}>{showPreview ? 'Hide PNG' : 'View PNG'}</button>
-      <button type="button" disabled={busy} onClick={() => picker.current.click()}>Replace PNG</button>
+      {shared ? enabled && <button type="button" disabled={busy} onClick={() => update()}>Disable</button>
+        : <button type="button" disabled={busy} onClick={() => picker.current.click()}>Replace PNG</button>}
     </>}
     {showPreview && (preview?.revision === revision
       ? <img src={preview.url} alt={`${accessibleName} uploaded layout`} style={{ display: 'block', maxWidth: '100%', maxHeight: 240 }}/>
