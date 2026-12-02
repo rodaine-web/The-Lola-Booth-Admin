@@ -34,9 +34,10 @@ export default function KeepsakesEventLayouts({ base }) {
     }}>Retry</button></p>}
     {!layouts && !error && <p role="status">Loading products…</p>}
     {layouts && <div>
+      <p>Photo book and album page previews reuse the shared 4×6 and 6×4 artwork.</p>
       <SharedPrintLayouts path={path} layouts={layouts}
         onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>
-      {Object.entries(layoutProducts).filter(([product]) => !reusableLayoutProducts.includes(product)).map(([product, label]) => {
+      {Object.entries(layoutProducts).filter(([product]) => !reusableLayoutProducts.includes(product) && product !== 'photo-book' && product !== 'album').map(([product, label]) => {
         const multiple = multiPhotoLayoutProducts.includes(product);
         const options = layoutOrientations.flatMap(orientation =>
           Array.from({ length: multiple ? 4 : 1 }, (_, index) => {
