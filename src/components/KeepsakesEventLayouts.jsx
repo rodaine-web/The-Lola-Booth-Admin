@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
-import { layoutOrientations, layoutProducts, multiPhotoLayoutProducts } from '../../shared/keepsakes-event-layouts.js';
+import { layoutOrientations, layoutProducts, multiPhotoLayoutProducts, reusableLayoutProducts } from '../../shared/keepsakes-event-layouts.js';
 
 function encodePng(file) {
   return new Promise((resolve, reject) => {
@@ -47,17 +47,23 @@ export default function KeepsakesEventLayouts({ base }) {
         if (layouts[product] || product === 'keychain') options.push([product, 'square']);
         return <fieldset key={product}>
           <legend>{label}</legend>
-          {options.map(([variant, orientation]) =>
-            <LayoutOption key={variant} layout={layouts[variant]} name={orientation}
+          {options.map(([variant, orientation]) => {
+            const suffix = variant.slice(product.length);
+            const sources = suffix && reusableLayoutProducts.includes(product)
+              ? reusableLayoutProducts.filter(item => item !== product)
+                .map(item => layouts[item + suffix]).filter(source => source?.approved_at)
+              : [];
+            return <LayoutOption key={variant} layout={layouts[variant]} name={orientation} sources={sources}
               accessibleName={`${label} ${orientation}`} path={`${path}/${encodeURIComponent(variant)}`}
-              onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>)}
+              onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>;
+          })}
         </fieldset>;
       })}
     </div>}
   </section>;
 }
 
-function LayoutOption({ name, accessibleName, path, layout, onSaved }) {
+function LayoutOption({ name, accessibleName, path, layout, sources, onSaved }) {
   const picker = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -86,14 +92,19 @@ function LayoutOption({ name, accessibleName, path, layout, onSaved }) {
     };
   }, [path, revision, showPreview]);
 
-  async function update(file) {
+  async function update(file, source) {
     setBusy(true);
     setError('');
     try {
       const revision = layout?.revision ?? null;
-      const result = file
-        ? await api.put(path, { png: await encodePng(file), revision })
-        : await api.patch(path, { revision });
+      let result;
+      if (source) {
+        result = await api.post(`${path}/reuse`, { source: source.variant, sourceRevision: source.revision, revision });
+      } else if (file) {
+        result = await api.put(path, { png: await encodePng(file), revision });
+      } else {
+        result = await api.patch(path, { revision });
+      }
       onSaved(result.layout);
     } catch (error) {
       setError(error.status === 409 ? 'This product changed. Refresh the page and try again.' : error.message);
@@ -119,6 +130,16 @@ function LayoutOption({ name, accessibleName, path, layout, onSaved }) {
       }
       update(file);
     }}/>
+    {!enabled && sources.length > 0 && <select aria-label={`Reuse a layout for ${accessibleName}`}
+      value="" disabled={busy} onChange={event => {
+        const source = sources.find(item => item.variant === event.target.value);
+        if (source) update(null, source);
+      }}>
+      <option value="" disabled>Use an uploaded layout</option>
+      {sources.map(source => <option key={source.variant} value={source.variant}>
+        {layoutProducts[source.variant.split(':')[0]]}
+      </option>)}
+    </select>}
     {layout && <>
       <button type="button" disabled={busy} onClick={() => {
         setPreview(null);

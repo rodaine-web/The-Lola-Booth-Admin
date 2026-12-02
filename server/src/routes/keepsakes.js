@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import {layoutOrientations,layoutProducts,multiPhotoLayoutProducts} from '../../../shared/keepsakes-event-layouts.js';
+import {layoutOrientations,layoutProducts,multiPhotoLayoutProducts,reusableLayoutProducts} from '../../../shared/keepsakes-event-layouts.js';
 import {query} from '../db/pool.js';
 import {verifiedGalleryBytes} from '../services/gallery-media-delivery.js';
 import * as discounts from '../services/keepsakes-discount-service.js';
@@ -140,6 +140,32 @@ keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
   : await query(`INSERT INTO keepsakes_event_layouts(album_id,variant,artwork,windows,approved_at)
       VALUES($1,$2,$3,'[]',now()) ON CONFLICT DO NOTHING RETURNING variant, revision, approved_at`,args);
  if (!result.rowCount) throw new AppError('This layout changed. Reload it and try again.',409,'LAYOUT_CHANGED');
+ return {layout:result.rows[0]};
+}));
+keepsakesAdminRouter.post(layoutPath+'/reuse',layoutWrite,wrap(async req=>{
+ const {albumId,variant,orientation}=eventLayoutParams(req);
+ const {source,sourceRevision,revision}=z.object({
+  source:z.string().max(80),sourceRevision:id,revision:id.nullable()
+ }).strict().parse(req.body);
+ const [product,...option]=variant.split(':');
+ const [sourceProduct,...sourceOption]=source.split(':');
+ if (!orientation || !reusableLayoutProducts.includes(product) || !reusableLayoutProducts.includes(sourceProduct) ||
+     product===sourceProduct || option.join(':')!==sourceOption.join(':')) {
+  throw new AppError('Choose a layout with the same orientation and photo count.',400,'INVALID_LAYOUT_SOURCE');
+ }
+ const params=[albumId,variant,source,sourceRevision];
+ const result=revision
+  ? await query(`UPDATE keepsakes_event_layouts AS target
+      SET artwork=source.artwork, windows=source.windows, revision=gen_random_uuid(), approved_at=now()
+      FROM keepsakes_event_layouts AS source
+      WHERE target.album_id=$1 AND target.variant=$2 AND target.revision=$5
+        AND source.album_id=$1 AND source.variant=$3 AND source.revision=$4 AND source.approved_at IS NOT NULL
+      RETURNING target.variant, target.revision, target.approved_at`,[...params,revision])
+  : await query(`INSERT INTO keepsakes_event_layouts(album_id,variant,artwork,windows,approved_at)
+      SELECT album_id,$2,artwork,windows,now() FROM keepsakes_event_layouts
+      WHERE album_id=$1 AND variant=$3 AND revision=$4 AND approved_at IS NOT NULL
+      ON CONFLICT DO NOTHING RETURNING variant, revision, approved_at`,params);
+ if (!result.rowCount) throw new AppError('A layout changed. Refresh the page and try again.',409,'LAYOUT_CHANGED');
  return {layout:result.rows[0]};
 }));
 keepsakesAdminRouter.patch(layoutPath,layoutWrite,wrap(async req=>{
