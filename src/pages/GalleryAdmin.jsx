@@ -1,3 +1,4 @@
+import KeepsakesLayoutProof from '../components/KeepsakesLayoutProof.jsx';
 import GalleryGuestRetrieval from '../components/GalleryGuestRetrieval.jsx';
 import GalleryNotificationReport from '../components/GalleryNotificationReport.jsx';
 import GalleryGuestNotifications from '../components/GalleryGuestNotifications.jsx';
@@ -47,6 +48,7 @@ const readFile = (file) =>
 export default function GalleryAdmin() {
   const {can}=useAuth();
   const canWrite=can("write:operations");
+  const canProofLayouts=canWrite && (location.hostname === "stagingadmin.thelolabooth.com" || import.meta.env.DEV);
   const { id } = useParams(),
     navigate = useNavigate(),
     [params] = useSearchParams();
@@ -367,6 +369,7 @@ export default function GalleryAdmin() {
                 "Activity",
                 "Notifications",
                 "Postcards",
+                ...(canProofLayouts ? ["Keepsakes Layouts"] : []),
                 "Match Review",
                 "Settings",
               ].map((t) => (
@@ -416,6 +419,7 @@ export default function GalleryAdmin() {
               </button>
             </div>
           </div>
+          {tab === "Keepsakes Layouts" && canProofLayouts && <KeepsakesLayoutProof key={id} albumId={id}/>}
           {tab === 'Notifications' && <GalleryGuestNotifications albumId={id} canApprove={canWrite&&can('write:integrations')} reviewRequest={notificationReviewRequest}/>}
           {tab === "Overview" && (
             <GalleryOverview data={data} onTab={setTab} onAccess={setAccess} />
