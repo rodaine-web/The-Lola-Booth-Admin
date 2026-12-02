@@ -38,6 +38,11 @@ keepsakesPublicRouter.use((_req,_res,next)=>{try{shop.assertKeepsakes();next();}
 keepsakesPublicRouter.use(rateLimit({windowMs:60000,limit:90,standardHeaders:true,legacyHeaders:false,skip:req=>req.method==='GET'&&/^\/photos\/assets\/[\w-]+$/.test(req.path)}));
 keepsakesPublicRouter.use('/photos/assets',rateLimit({windowMs:60000,limit:600,standardHeaders:true,legacyHeaders:false}));
 keepsakesPublicRouter.get('/books/variants',wrap(r=>books.bookVariants(r.get('Authorization')?photoBearer(r):null)));
+keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandler(async(req,res)=>{
+ const artwork=await books.bookPageArtwork(photoBearer(req),id.parse(req.params.albumId),z.enum(['portrait','landscape']).parse(req.params.orientation));
+ if (!artwork) return res.status(204).end();
+ res.type('image/png').send(artwork);
+}));
 keepsakesPublicRouter.get('/books/drafts',wrap(r=>books.listBookDrafts(photoBearer(r))));
 keepsakesPublicRouter.post('/books/drafts',wrap(r=>books.saveBookDraft(photoBearer(r),r.body)));
 keepsakesPublicRouter.get('/catalogue',wrap(()=>keepsakesCoreCatalogue()));
