@@ -10,3 +10,7 @@ export const layoutProducts = {
   album: 'Album',
   postcard: 'Postcard'
 };
+
+export const layoutOrientations = ['portrait', 'landscape'];
+
+export const multiPhotoLayoutProducts = ['framed-photo', 'jacketed-print', 'metal-print', 'photo-book', 'album'];

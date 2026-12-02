@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.js';
-import { layoutProducts } from '../../shared/keepsakes-event-layouts.js';
+import { layoutOrientations, layoutProducts, multiPhotoLayoutProducts } from '../../shared/keepsakes-event-layouts.js';
 
 function encodePng(file) {
   return new Promise((resolve, reject) => {
@@ -27,26 +27,64 @@ export default function KeepsakesEventLayouts({ base }) {
 
   return <section className="panel">
     <h2>Keepsakes Layouts</h2>
-    <p>Check the products you want to offer and upload the finished PNG for each product.</p>
+    <p>Check each orientation you want to offer and upload its finished PNG.</p>
     {error && <p role="alert">{error} <button type="button" onClick={() => {
       setError('');
       setReload(reload + 1);
     }}>Retry</button></p>}
     {!layouts && !error && <p role="status">Loading products…</p>}
     {layouts && <div>
-      {Object.entries(layoutProducts).map(([product, label]) =>
-        <LayoutOption key={product} layout={layouts[product]} name={label}
-          path={`${path}/${product}`}
-          onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>)}
+      {Object.entries(layoutProducts).map(([product, label]) => {
+        const multiple = multiPhotoLayoutProducts.includes(product);
+        const options = layoutOrientations.flatMap(orientation =>
+          Array.from({ length: multiple ? 4 : 1 }, (_, index) => {
+            const count = index + 1;
+            const variant = `${product}:${orientation}${count === 1 ? '' : `:${count}`}`;
+            const name = multiple ? `${orientation} · ${count} photo${count === 1 ? '' : 's'}` : orientation;
+            return [variant, name];
+          }));
+
+        if (layouts[product] || product === 'keychain') options.push([product, 'square']);
+        return <fieldset key={product}>
+          <legend>{label}</legend>
+          {options.map(([variant, orientation]) =>
+            <LayoutOption key={variant} layout={layouts[variant]} name={orientation}
+              accessibleName={`${label} ${orientation}`} path={`${path}/${encodeURIComponent(variant)}`}
+              onSaved={layout => setLayouts(current => ({ ...current, [layout.variant]: layout }))}/>)}
+        </fieldset>;
+      })}
     </div>}
   </section>;
 }
 
-function LayoutOption({ name, path, layout, onSaved }) {
+function LayoutOption({ name, accessibleName, path, layout, onSaved }) {
   const picker = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState(null);
+  const [showPreview, setShowPreview] = useState(false);
   const enabled = Boolean(layout?.approved_at);
+  const revision = layout?.revision;
+
+  useEffect(() => {
+    if (!showPreview || !revision) return;
+    let active = true;
+    let url;
+    api.blob(`${path}/artwork?revision=${revision}`).then(blob => {
+      if (!active) return;
+      url = URL.createObjectURL(blob);
+      setPreview({ revision, url });
+    }).catch(error => {
+      if (active) {
+        setError(error.message);
+        setShowPreview(false);
+      }
+    });
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path, revision, showPreview]);
 
   async function update(file) {
     setBusy(true);
@@ -66,7 +104,7 @@ function LayoutOption({ name, path, layout, onSaved }) {
 
   return <div>
     <label>
-      <input type="checkbox" checked={enabled} disabled={busy} onChange={() => {
+      <input type="checkbox" aria-label={accessibleName} checked={enabled} disabled={busy} onChange={() => {
         if (enabled) update();
         else picker.current.click();
       }}/> {name}
@@ -81,7 +119,17 @@ function LayoutOption({ name, path, layout, onSaved }) {
       }
       update(file);
     }}/>
-    {enabled && <button type="button" disabled={busy} onClick={() => picker.current.click()}>Replace PNG</button>}
+    {layout && <>
+      <button type="button" disabled={busy} onClick={() => {
+        setPreview(null);
+        setError('');
+        setShowPreview(!showPreview);
+      }}>{showPreview ? 'Hide PNG' : 'View PNG'}</button>
+      <button type="button" disabled={busy} onClick={() => picker.current.click()}>Replace PNG</button>
+    </>}
+    {showPreview && (preview?.revision === revision
+      ? <img src={preview.url} alt={`${accessibleName} uploaded layout`} style={{ display: 'block', maxWidth: '100%', maxHeight: 240 }}/>
+      : <span role="status"> Loading PNG…</span>)}
     {busy && <span role="status"> Saving…</span>}
     {error && <p role="alert">{error}</p>}
   </div>;
