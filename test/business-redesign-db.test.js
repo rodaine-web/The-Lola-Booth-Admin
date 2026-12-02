@@ -101,6 +101,14 @@ test('business plan publication, public privacy, CMS preservation and accepted p
   const rate=retail[0],retailEdit=await call('pricing/addons/'+rate.id,{user:owner,method:'PATCH',body:{price:'11.00',active:false,display_order:0,pricing_policy:rate.pricing_policy,reason:'Synthetic retail rate persistence'}});assert.equal(retailEdit.status,200);assert.equal(Number(retailEdit.body.price),11);
   const invalidRetail=await call('pricing/addons/'+rate.id,{user:owner,method:'PATCH',body:{price:'11.00',active:true,display_order:0,pricing_policy:{...rate.pricing_policy,internalOnly:false},reason:'Synthetic invalid retail exposure'}});assert.equal(invalidRetail.status,422);
   assert.equal((await update.updateStagingBusinessPlans({apply:true,expectedVersion:current.id,req})).alreadyApplied,true);
+  if(process.env.REDESIGN_INTERACTIVE_QA==='true'||process.env.BUSINESS_EXPERIENCES_BROWSER_TEST==='true'){
+   await query('UPDATE users SET password_hash=$2 WHERE id=$1',[owner.id,(await import('bcryptjs')).default.hashSync('Local-Redesign-QA-Only-2038',10)]);
+   const {createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default;
+   const vite=await createServer({configFile:false,root:(await import('node:url')).fileURLToPath(new URL('../',import.meta.url)),plugins:[react(),{name:'local-redesign-config',configureServer(v){v.middlewares.use((q,r,next)=>{if(q.url?.split('?')[0]==='/staging-site/config.js'){r.setHeader('Content-Type','application/javascript');r.end('window.LOLA_CONFIG='+JSON.stringify({apiBase:'http://localhost:5198',environment:'staging',cmsChannel:'STAGING',formsEnabled:true}));}else next();});}}],define:{__BUILD_REVISION__:JSON.stringify('local-redesign-qa')},server:{host:'127.0.0.1',port:5198,strictPort:true,proxy:{'/api':origin}}});
+   const {env}=await import('../server/src/config/env.js');env.clientOrigin='http://localhost:5198';env.publicInquiryAllowedOrigins=['http://localhost:5198'];await vite.listen();
+   console.log('INTERACTIVE_REDESIGN_QA http://localhost:5198 /staging-site/index.html — synthetic database only; no worker or external email');
+   try{if(process.env.BUSINESS_EXPERIENCES_BROWSER_TEST==='true')await(await import('./helpers/business-experiences-browser.mjs')).qualifyBusinessExperiences({origin:'http://localhost:5198',clientId:customer.id,eventId:event.id,token:jwt.sign({sub:owner.id},process.env.JWT_SECRET)});else await new Promise(resolve=>process.once('SIGINT',resolve));}finally{await vite.close();}
+  }
   // Editing the general Catalog must feed the published pricing profile used by proposals.
   const premium=plans.filter(p=>p.tier_key==='EVENT_PREMIUM');
   for(const p of premium){const edited=await call('packages/'+p.id,{user:owner,method:'PATCH',body:{included_hours:6,duration:6}});assert.equal(edited.status,200,JSON.stringify(edited.body));assert.equal(edited.body.pricing_profile.serviceHours,6);}
@@ -115,14 +123,7 @@ test('business plan publication, public privacy, CMS preservation and accepted p
   assert.equal(singleProposal.selected_experiences.length,1);assert.equal(singleProposal.selected_experiences[0].packages[0].included_hours,6);
   const singleDetail=singleProposal.line_items_snapshot.find(l=>l.type==='PACKAGE').detail;assert.match(singleDetail,/6 hours/);assert.doesNotMatch(singleDetail,/4 hours/);
   assert.equal((await pricing.currentPricingCatalog()).snapshot.packages.find(p=>p.id===premium360.id).pricing_profile.serviceHours,6);
-  if(process.env.REDESIGN_INTERACTIVE_QA==='true'||process.env.BUSINESS_EXPERIENCES_BROWSER_TEST==='true'){
-   await query('UPDATE users SET password_hash=$2 WHERE id=$1',[owner.id,(await import('bcryptjs')).default.hashSync('Local-Redesign-QA-Only-2038',10)]);
-   const {createServer}=await import('vite'),react=(await import('@vitejs/plugin-react')).default;
-   const vite=await createServer({configFile:false,root:(await import('node:url')).fileURLToPath(new URL('../',import.meta.url)),plugins:[react(),{name:'local-redesign-config',configureServer(v){v.middlewares.use((q,r,next)=>{if(q.url?.split('?')[0]==='/staging-site/config.js'){r.setHeader('Content-Type','application/javascript');r.end('window.LOLA_CONFIG='+JSON.stringify({apiBase:'http://localhost:5198',environment:'staging',cmsChannel:'STAGING',formsEnabled:true}));}else next();});}}],define:{__BUILD_REVISION__:JSON.stringify('local-redesign-qa')},server:{host:'127.0.0.1',port:5198,strictPort:true,proxy:{'/api':origin}}});
-   const {env}=await import('../server/src/config/env.js');env.clientOrigin='http://localhost:5198';env.publicInquiryAllowedOrigins=['http://localhost:5198'];await vite.listen();
-   console.log('INTERACTIVE_REDESIGN_QA http://localhost:5198 /staging-site/index.html — synthetic database only; no worker or external email');
-   try{if(process.env.BUSINESS_EXPERIENCES_BROWSER_TEST==='true')await(await import('./helpers/business-experiences-browser.mjs')).qualifyBusinessExperiences({origin:'http://localhost:5198',clientId:customer.id,eventId:event.id,token:jwt.sign({sub:owner.id},process.env.JWT_SECRET)});else await new Promise(resolve=>process.once('SIGINT',resolve));}finally{await vite.close();}
-  }
+
 
  }finally{if(server)await new Promise(resolve=>server.close(resolve));if(pool)await pool.end();await base.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await base.end();}
 });
