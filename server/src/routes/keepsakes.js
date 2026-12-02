@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import {layoutProducts} from '../../../shared/keepsakes-event-layouts.js';
+import {layoutOrientations,layoutProducts,multiPhotoLayoutProducts} from '../../../shared/keepsakes-event-layouts.js';
 import {query} from '../db/pool.js';
 import {verifiedGalleryBytes} from '../services/gallery-media-delivery.js';
 import * as discounts from '../services/keepsakes-discount-service.js';
@@ -98,22 +98,25 @@ function eventLayoutAlbum(req) {
 }
 function eventLayoutParams(req) {
  const albumId=eventLayoutAlbum(req);
- const product=req.params.variant;
- if (!Object.hasOwn(layoutProducts,product)) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
- return {albumId,product};
+ const variant=req.params.variant;
+ const [product,orientation,count,extra]=variant.split(':');
+ if (!Object.hasOwn(layoutProducts,product) || extra!==undefined ||
+     (orientation!==undefined && !layoutOrientations.includes(orientation)) ||
+     (count!==undefined && (!multiPhotoLayoutProducts.includes(product) || !/^[234]$/.test(count)))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
+ return {albumId,variant,orientation};
 }
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
  const {rows:layouts}=await query('SELECT variant, revision, approved_at FROM keepsakes_event_layouts WHERE album_id=$1',[eventLayoutAlbum(req)]);
  return {layouts};
 }));
 keepsakesAdminRouter.get(layoutPath+'/artwork',layoutWrite,asyncHandler(async(req,res)=>{
- const {albumId,product}=eventLayoutParams(req);
- const {rows:[layout]}=await query('SELECT artwork FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2 AND revision=$3',[albumId,product,id.parse(req.query.revision)]);
+ const {albumId,variant}=eventLayoutParams(req);
+ const {rows:[layout]}=await query('SELECT artwork FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2 AND revision=$3',[albumId,variant,id.parse(req.query.revision)]);
  if (!layout) throw new AppError('Layout artwork unavailable.',404,'NOT_FOUND');
  res.type('image/png').send(layout.artwork);
 }));
 keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
- const {albumId,product}=eventLayoutParams(req);
+ const {albumId,variant,orientation}=eventLayoutParams(req);
  const {png,revision}=z.object({png:z.string().max(8_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),revision:id.nullable()}).strict().parse(req.body);
  const bytes=Buffer.from(png,'base64');
  let artwork;
@@ -121,11 +124,16 @@ keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
   const input=sharp(bytes,{limitInputPixels:16_000_000});
   const metadata=await input.metadata();
   if (metadata.format!=='png' || !metadata.hasAlpha) throw new Error();
+  const actual=metadata.width===metadata.height ? 'square' : metadata.width>metadata.height ? 'landscape' : 'portrait';
+  if (actual !== (orientation ?? 'square')) {
+   throw new AppError(`Upload a ${orientation ?? 'square'} PNG for this option.`,400,'INVALID_LAYOUT_ORIENTATION');
+  }
   artwork=await input.png().toBuffer();
- } catch {
+ } catch (error) {
+  if (error instanceof AppError) throw error;
   throw new AppError('Upload a transparent PNG up to 16 megapixels.',400,'INVALID_LAYOUT');
  }
- const args=[albumId,product,artwork];
+ const args=[albumId,variant,artwork];
  const result=revision
   ? await query(`UPDATE keepsakes_event_layouts SET artwork=$3, windows='[]', revision=gen_random_uuid(), approved_at=now()
       WHERE album_id=$1 AND variant=$2 AND revision=$4 RETURNING variant, revision, approved_at`,[...args,revision])
@@ -135,9 +143,9 @@ keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
  return {layout:result.rows[0]};
 }));
 keepsakesAdminRouter.patch(layoutPath,layoutWrite,wrap(async req=>{
- const {albumId,product}=eventLayoutParams(req);
+ const {albumId,variant}=eventLayoutParams(req);
  const {rows:[layout]}=await query(`UPDATE keepsakes_event_layouts SET approved_at=NULL, revision=gen_random_uuid()
-   WHERE album_id=$1 AND variant=$2 AND revision=$3 RETURNING variant, revision, approved_at`,[albumId,product,id.parse(req.body.revision)]);
+   WHERE album_id=$1 AND variant=$2 AND revision=$3 RETURNING variant, revision, approved_at`,[albumId,variant,id.parse(req.body.revision)]);
  if (!layout) throw new AppError('This layout changed. Reload it and try again.',409,'LAYOUT_CHANGED');
  return {layout};
 }));
