@@ -1,3 +1,7 @@
+import sharp from 'sharp';
+import {layoutVariants} from '../../../shared/keepsakes-event-layouts.js';
+import {query} from '../db/pool.js';
+import {verifiedGalleryBytes} from '../services/gallery-media-delivery.js';
 import * as discounts from '../services/keepsakes-discount-service.js';
 import * as postcardProofs from '../services/keepsakes-postcard-proof-service.js';
 import * as adjustments from '../services/keepsakes-adjustment-service.js';
@@ -85,6 +89,71 @@ keepsakesAdminRouter.use('/albums/:id',asyncHandler(async(req,_res,next)=>{shop.
 keepsakesAdminRouter.get('/albums/:id',wrap(r=>admin.keepsakesAlbumAdmin(id.parse(r.params.id),r.user)));
 keepsakesAdminRouter.put('/albums/:id',requirePermission('write:operations'),wrap(r=>admin.saveKeepsakesSettings(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.post('/albums/:id/sessions',requirePermission('write:operations'),wrap(r=>admin.saveKeepsakesSession(id.parse(r.params.id),r.body,r.user)));
+const layoutPath='/albums/:id/event-layouts/:variant';
+const layoutWrite=requirePermission('write:operations');
+function eventLayoutParams(req) {
+ if (!['staging','development','test'].includes(process.env.APP_ENV)) throw new AppError('Event layouts are unavailable.',404,'NOT_FOUND');
+ const variant=layoutVariants.find(item=>item.id===req.params.variant);
+ if (!variant) throw new AppError('Unknown layout.',404,'NOT_FOUND');
+ return {albumId:id.parse(req.params.id),variant};
+}
+keepsakesAdminRouter.get(layoutPath,layoutWrite,wrap(async req=>{
+ const {albumId,variant}=eventLayoutParams(req);
+ const {rows:[layout]}=await query('SELECT revision, windows, approved_at FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2',[albumId,variant.id]);
+ return {layout:layout || null};
+}));
+keepsakesAdminRouter.get(layoutPath+'/artwork',layoutWrite,asyncHandler(async(req,res)=>{
+ const {albumId,variant}=eventLayoutParams(req);
+ const {rows:[layout]}=await query('SELECT artwork FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2 AND revision=$3',[albumId,variant.id,id.parse(req.query.revision)]);
+ if (!layout) throw new AppError('Layout artwork unavailable.',404,'NOT_FOUND');
+ res.type('image/png').send(layout.artwork);
+}));
+keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
+ const {albumId,variant}=eventLayoutParams(req);
+ const unit=z.number().min(0).max(1);
+ const box=z.object({x:unit,y:unit,w:unit.min(.01),h:unit.min(.01)}).refine(b=>b.x+b.w<=1.000001 && b.y+b.h<=1.000001);
+ const {png,windows,revision}=z.object({png:z.string().max(8_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),windows:z.array(box).length(variant.count),revision:id.nullable()}).strict().parse(req.body);
+ const bytes=Buffer.from(png,'base64');
+ let artwork;
+ try {
+  const input=sharp(bytes,{limitInputPixels:16_000_000});
+  const metadata=await input.metadata();
+  if (metadata.format!=='png' || !metadata.hasAlpha) throw new Error();
+  if (variant.id.includes(':square:') && metadata.width!==metadata.height) throw new Error();
+  if (variant.id.includes(':portrait:') && metadata.width>=metadata.height) throw new Error();
+  if (variant.id.includes(':landscape:') && metadata.width<=metadata.height) throw new Error();
+  artwork=await input.png().toBuffer();
+ } catch {
+  throw new AppError('Upload a transparent PNG matching the selected orientation, up to 16 megapixels.',400,'INVALID_LAYOUT');
+ }
+ const args=[albumId,variant.id,artwork,JSON.stringify(windows)];
+ const result=revision
+  ? await query(`UPDATE keepsakes_event_layouts SET artwork=$3, windows=$4, revision=gen_random_uuid(), approved_at=NULL
+      WHERE album_id=$1 AND variant=$2 AND revision=$5 RETURNING revision, windows, approved_at`,[...args,revision])
+  : await query(`INSERT INTO keepsakes_event_layouts(album_id,variant,artwork,windows)
+      VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING revision, windows, approved_at`,args);
+ if (!result.rowCount) throw new AppError('This layout changed. Reload it and try again.',409,'LAYOUT_CHANGED');
+ return {layout:result.rows[0]};
+}));
+keepsakesAdminRouter.post(layoutPath+'/approve',layoutWrite,wrap(async req=>{
+ const {albumId,variant}=eventLayoutParams(req);
+ const {rows:[layout]}=await query(`UPDATE keepsakes_event_layouts SET approved_at=COALESCE(approved_at,now())
+   WHERE album_id=$1 AND variant=$2 AND revision=$3 RETURNING revision, windows, approved_at`,[albumId,variant.id,id.parse(req.body.revision)]);
+ if (!layout) throw new AppError('This layout changed. Reload it and try again.',409,'LAYOUT_CHANGED');
+ return {layout};
+}));
+keepsakesAdminRouter.get('/albums/:id/layout-sessions/:sessionId/files/:mediaId',requirePermission('write:operations'),asyncHandler(async(req,res)=>{
+ const {id:albumId,sessionId,mediaId}=z.object({id,sessionId:id,mediaId:id}).parse(req.params);
+ if(process.env.APP_ENV==='production')throw new AppError('Layout proofs are unavailable.',404,'NOT_FOUND');
+ const {rows:[media]}=await query(`SELECT m.* FROM gallery_photo_sessions s
+   JOIN gallery_session_assets a ON a.session_id=s.id AND a.album_id=s.album_id
+   JOIN gallery_media m ON m.id=a.media_id AND m.album_id=a.album_id
+   WHERE s.album_id=$1 AND s.id=$2 AND m.id=$3 AND m.status<>'ARCHIVED'
+     AND m.mime_type IN ('image/jpeg','image/png','image/webp')
+     AND (m.id=s.anchor_media_id OR (a.kind='ORIGINAL' AND NOT a.branded))`,[albumId,sessionId,mediaId]);
+ if(!media)throw new AppError('Session image unavailable.',404,'NOT_FOUND');
+ res.type(media.mime_type).send(await verifiedGalleryBytes(media));
+}));
 keepsakesAdminRouter.use(requirePermission('read:finance'),(req,_res,next)=>{try{admin.assertKeepsakesManager(req.user);next();}catch(e){next(e);}});
 keepsakesAdminRouter.post('/station-proposal/preview',wrap(r=>{const selections=z.array(z.object({experience_id:id,packages:z.array(z.object({package_id:id}).passthrough()).optional()}).passthrough()).parse(r.body.selections||[]);return stationProposalQuote(r.body.configuration,selections,r.user);}));
 keepsakesAdminRouter.get('/station-policy',wrap(r=>stationPolicyAdmin(r.user)));
