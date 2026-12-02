@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import {layoutVariants} from '../../../shared/keepsakes-event-layouts.js';
+import {layoutProducts} from '../../../shared/keepsakes-event-layouts.js';
 import {query} from '../db/pool.js';
 import {verifiedGalleryBytes} from '../services/gallery-media-delivery.js';
 import * as discounts from '../services/keepsakes-discount-service.js';
@@ -89,56 +89,55 @@ keepsakesAdminRouter.use('/albums/:id',asyncHandler(async(req,_res,next)=>{shop.
 keepsakesAdminRouter.get('/albums/:id',wrap(r=>admin.keepsakesAlbumAdmin(id.parse(r.params.id),r.user)));
 keepsakesAdminRouter.put('/albums/:id',requirePermission('write:operations'),wrap(r=>admin.saveKeepsakesSettings(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.post('/albums/:id/sessions',requirePermission('write:operations'),wrap(r=>admin.saveKeepsakesSession(id.parse(r.params.id),r.body,r.user)));
-const layoutPath='/albums/:id/event-layouts/:variant';
+const layoutListPath='/albums/:id/event-layouts';
+const layoutPath=layoutListPath+'/:variant';
 const layoutWrite=requirePermission('write:operations');
-function eventLayoutParams(req) {
+function eventLayoutAlbum(req) {
  if (!['staging','development','test'].includes(process.env.APP_ENV)) throw new AppError('Event layouts are unavailable.',404,'NOT_FOUND');
- const variant=layoutVariants.find(item=>item.id===req.params.variant);
- if (!variant) throw new AppError('Unknown layout.',404,'NOT_FOUND');
- return {albumId:id.parse(req.params.id),variant};
+ return id.parse(req.params.id);
 }
-keepsakesAdminRouter.get(layoutPath,layoutWrite,wrap(async req=>{
- const {albumId,variant}=eventLayoutParams(req);
- const {rows:[layout]}=await query('SELECT revision, windows, approved_at FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2',[albumId,variant.id]);
- return {layout:layout || null};
+function eventLayoutParams(req) {
+ const albumId=eventLayoutAlbum(req);
+ const product=req.params.variant;
+ if (!Object.hasOwn(layoutProducts,product)) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
+ return {albumId,product};
+}
+keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
+ const {rows:layouts}=await query('SELECT variant, revision, approved_at FROM keepsakes_event_layouts WHERE album_id=$1',[eventLayoutAlbum(req)]);
+ return {layouts};
 }));
 keepsakesAdminRouter.get(layoutPath+'/artwork',layoutWrite,asyncHandler(async(req,res)=>{
- const {albumId,variant}=eventLayoutParams(req);
- const {rows:[layout]}=await query('SELECT artwork FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2 AND revision=$3',[albumId,variant.id,id.parse(req.query.revision)]);
+ const {albumId,product}=eventLayoutParams(req);
+ const {rows:[layout]}=await query('SELECT artwork FROM keepsakes_event_layouts WHERE album_id=$1 AND variant=$2 AND revision=$3',[albumId,product,id.parse(req.query.revision)]);
  if (!layout) throw new AppError('Layout artwork unavailable.',404,'NOT_FOUND');
  res.type('image/png').send(layout.artwork);
 }));
 keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
- const {albumId,variant}=eventLayoutParams(req);
- const unit=z.number().min(0).max(1);
- const box=z.object({x:unit,y:unit,w:unit.min(.01),h:unit.min(.01)}).refine(b=>b.x+b.w<=1.000001 && b.y+b.h<=1.000001);
- const {png,windows,revision}=z.object({png:z.string().max(8_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),windows:z.array(box).length(variant.count),revision:id.nullable()}).strict().parse(req.body);
+ const {albumId,product}=eventLayoutParams(req);
+ const {png,revision}=z.object({png:z.string().max(8_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),revision:id.nullable()}).strict().parse(req.body);
  const bytes=Buffer.from(png,'base64');
  let artwork;
  try {
   const input=sharp(bytes,{limitInputPixels:16_000_000});
   const metadata=await input.metadata();
   if (metadata.format!=='png' || !metadata.hasAlpha) throw new Error();
-  if (variant.id.includes(':square:') && metadata.width!==metadata.height) throw new Error();
-  if (variant.id.includes(':portrait:') && metadata.width>=metadata.height) throw new Error();
-  if (variant.id.includes(':landscape:') && metadata.width<=metadata.height) throw new Error();
   artwork=await input.png().toBuffer();
  } catch {
-  throw new AppError('Upload a transparent PNG matching the selected orientation, up to 16 megapixels.',400,'INVALID_LAYOUT');
+  throw new AppError('Upload a transparent PNG up to 16 megapixels.',400,'INVALID_LAYOUT');
  }
- const args=[albumId,variant.id,artwork,JSON.stringify(windows)];
+ const args=[albumId,product,artwork];
  const result=revision
-  ? await query(`UPDATE keepsakes_event_layouts SET artwork=$3, windows=$4, revision=gen_random_uuid(), approved_at=NULL
-      WHERE album_id=$1 AND variant=$2 AND revision=$5 RETURNING revision, windows, approved_at`,[...args,revision])
-  : await query(`INSERT INTO keepsakes_event_layouts(album_id,variant,artwork,windows)
-      VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING revision, windows, approved_at`,args);
+  ? await query(`UPDATE keepsakes_event_layouts SET artwork=$3, windows='[]', revision=gen_random_uuid(), approved_at=now()
+      WHERE album_id=$1 AND variant=$2 AND revision=$4 RETURNING variant, revision, approved_at`,[...args,revision])
+  : await query(`INSERT INTO keepsakes_event_layouts(album_id,variant,artwork,windows,approved_at)
+      VALUES($1,$2,$3,'[]',now()) ON CONFLICT DO NOTHING RETURNING variant, revision, approved_at`,args);
  if (!result.rowCount) throw new AppError('This layout changed. Reload it and try again.',409,'LAYOUT_CHANGED');
  return {layout:result.rows[0]};
 }));
-keepsakesAdminRouter.post(layoutPath+'/approve',layoutWrite,wrap(async req=>{
- const {albumId,variant}=eventLayoutParams(req);
- const {rows:[layout]}=await query(`UPDATE keepsakes_event_layouts SET approved_at=COALESCE(approved_at,now())
-   WHERE album_id=$1 AND variant=$2 AND revision=$3 RETURNING revision, windows, approved_at`,[albumId,variant.id,id.parse(req.body.revision)]);
+keepsakesAdminRouter.patch(layoutPath,layoutWrite,wrap(async req=>{
+ const {albumId,product}=eventLayoutParams(req);
+ const {rows:[layout]}=await query(`UPDATE keepsakes_event_layouts SET approved_at=NULL, revision=gen_random_uuid()
+   WHERE album_id=$1 AND variant=$2 AND revision=$3 RETURNING variant, revision, approved_at`,[albumId,product,id.parse(req.body.revision)]);
  if (!layout) throw new AppError('This layout changed. Reload it and try again.',409,'LAYOUT_CHANGED');
  return {layout};
 }));
