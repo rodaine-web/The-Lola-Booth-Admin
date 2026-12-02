@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import {layoutOrientations,layoutProducts,multiPhotoLayoutProducts,reusableLayoutProducts} from '../../../shared/keepsakes-event-layouts.js';
+import {layoutOrientations,layoutProducts,multiPhotoLayoutProducts,reusableLayoutProducts,sharedPrintLayoutProduct} from '../../../shared/keepsakes-event-layouts.js';
 import {query} from '../db/pool.js';
 import {verifiedGalleryBytes} from '../services/gallery-media-delivery.js';
 import * as discounts from '../services/keepsakes-discount-service.js';
@@ -100,9 +100,10 @@ function eventLayoutParams(req) {
  const albumId=eventLayoutAlbum(req);
  const variant=req.params.variant;
  const [product,orientation,count,extra]=variant.split(':');
- if (!Object.hasOwn(layoutProducts,product) || extra!==undefined ||
+ const shared=product===sharedPrintLayoutProduct;
+ if ((!shared && !Object.hasOwn(layoutProducts,product)) || (shared && !orientation) || extra!==undefined ||
      (orientation!==undefined && !layoutOrientations.includes(orientation)) ||
-     (count!==undefined && (!multiPhotoLayoutProducts.includes(product) || !/^[234]$/.test(count)))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
+     (count!==undefined && ((!shared && !multiPhotoLayoutProducts.includes(product)) || !/^[234]$/.test(count)))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
  return {albumId,variant,orientation};
 }
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
