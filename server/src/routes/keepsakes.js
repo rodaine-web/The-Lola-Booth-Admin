@@ -65,7 +65,7 @@ keepsakesPublicRouter.post('/photos/handoff',wrap(r=>{const input=z.object({sele
 keepsakesPublicRouter.post('/photos/handoff/redeem',photoLookupLimit,wrap(r=>{const input=z.object({code:z.string().max(100),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.redeemPhotoHandoff(input.code,input.target);}));
 keepsakesPublicRouter.get('/photos/commerce/event-layouts',wrap(r=>eventPreview.eventLayoutOptions(photoBearer(r))));
 keepsakesPublicRouter.post('/photos/commerce/event-layouts/:revision/preview',asyncHandler(async(req,res)=>{
- const {photoIds}=z.object({photoIds:z.array(id).min(1).max(4)}).strict().parse(req.body);
+ const {photoIds}=z.object({photoIds:z.array(id).max(4)}).strict().parse(req.body);
  res.type('image/png').send(await eventPreview.eventLayoutPreview(photoBearer(req),id.parse(req.params.revision),photoIds));
 }));
 keepsakesPublicRouter.get('/photos/commerce/event-layouts/:revision/postcard-back',asyncHandler(async(req,res)=>{
