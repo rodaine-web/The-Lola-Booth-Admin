@@ -21,6 +21,19 @@ export function drawEventProductPhoto(ctx, background, artwork, template, { squa
   const horizontal = ratio < template.physicalAspectRatio;
   const axis = horizontal ? 0 : 1;
   const scale = horizontal ? ratio / template.physicalAspectRatio : template.physicalAspectRatio / ratio;
+  if (!square) {
+    // Use a continuous photographic surface without seams across the frame or acrylic edges.
+    const width = horizontal ? side * scale : side;
+    const height = horizontal ? side : side * scale;
+    const left = (side - width) / 2;
+    const top = (side - height) / 2;
+    ctx.fillStyle = '#f4eee5';
+    ctx.fillRect(0, 0, side, side);
+    ctx.drawImage(background, left, top, width, height);
+    const fitted = quad.map(([x,y]) => [left + x * width / side, top + y * height / side]);
+    drawPersonalizedSurface(ctx, artwork, fitted, { ...template, physicalAspectRatio:ratio, cornerTabs:0 }, { fit:'contain' });
+    return fitted;
+  }
   const low = Math.min(...quad.map(point => point[axis]));
   const high = Math.max(...quad.map(point => point[axis]));
   const middle = (high - low) * scale;

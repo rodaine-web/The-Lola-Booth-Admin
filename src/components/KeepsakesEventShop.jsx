@@ -27,20 +27,54 @@ function usePreview(path, body, request) {
   return result?.path === path && result.key === key ? result : null;
 }
 
-function EventCardPreview({ product, option, selected, retailImage }) {
-  const eligible = new Set(option.photoIds);
-  const selectedIds = selected.filter(id => eligible.has(id));
-  const photoIds = [...new Set([...selectedIds, ...option.photoIds])].slice(0, option.count);
+const sourceKey = asset => asset.sessionId || asset.id;
+const orientationLabel = value => value.charAt(0).toUpperCase() + value.slice(1);
+
+function EventCardPreview({ product, option, retailImage }) {
+  const photoIds = option.photoIds.slice(0, option.count);
   const proof = usePreview(`event-layouts/${option.id}/preview`, { photoIds }, retailImage);
   if (proof?.url) return <CoreKeepsakePreview product={product} artworkUrl={proof.url} photographic/>;
   return <p className="event-keepsake-body" role={proof?.error ? 'alert' : 'status'}>
-    {proof?.error || 'Putting your photo into the event layout…'}
+    {proof?.error || 'Preparing your keepsake…'}
   </p>;
+}
+
+function ProductOptions({ product, options, retailImage, start }) {
+  const [format, setFormat] = useState({});
+  const counts = [...new Set(options.map(option => option.count).filter(Boolean))].sort((a,b) => b-a);
+  const count = counts.includes(format.count) ? format.count : counts[0] || 0;
+  const matching = options.filter(option => option.count === count);
+  const orientations = [...new Set(matching.map(option => option.orientation))];
+  const orientation = orientations.includes(format.orientation) ? format.orientation : orientations[0];
+  const designs = matching.filter(option => option.orientation === orientation);
+  const choice = designs.find(option => option.id === format.design) || designs[0];
+  if (!choice) return null;
+  return <article className="shop-product event-keepsake-card">
+    <div className="event-keepsake-visual"><EventCardPreview product={product} option={choice} retailImage={retailImage}/></div>
+    <div className="event-keepsake-body">
+      <h3>{product.title}</h3>
+      {product.description && <p>{product.description}</p>}
+      <div className="event-keepsake-fields">
+        {counts.length > 1 && <label>Photos<select value={count} onChange={event => setFormat({...format,count:Number(event.target.value)})}>
+          {counts.map(n => <option value={n} key={n}>{n} photo{n===1?'':'s'}</option>)}
+        </select></label>}
+        {orientations.length > 1 && <label>Orientation<select value={orientation} onChange={event => setFormat({...format,orientation:event.target.value})}>
+          {orientations.map(value => <option key={value} value={value}>{orientationLabel(value)}</option>)}
+        </select></label>}
+        {designs.length > 1 && <label>Design<select value={choice.id} onChange={event => setFormat({...format,design:event.target.value})}>
+          {designs.map((design,index) => <option key={design.id} value={design.id}>Design {index+1}</option>)}
+        </select></label>}
+      </div>
+      <p className="event-keepsake-format">{label(choice)}</p>
+      <button className="shop-button" type="button" onClick={() => start(product.key, choice)}>{count ? 'Personalize' : 'Preview design'}</button>
+    </div>
+  </article>;
 }
 export default function KeepsakesEventShop({ products, onProducts }) {
   const { collection, retail, retailImage, selected } = useKeepsakesPhotos();
   const [catalogue, setCatalogue] = useState(null);
   const [chosen, setChosen] = useState(null);
+  const [sourceChoice,setSourceChoice] = useState(null);
   const [photoIds, setPhotos] = useState([]);
   const [cart, setCart] = useState([]);
   const [checkout, setCheckout] = useState(false);
@@ -55,7 +89,21 @@ export default function KeepsakesEventShop({ products, onProducts }) {
     return () => { active = false; };
   }, [collection, retail]);
 
-  const options = catalogue?.collection === collection ? catalogue.options : [];
+  const catalogOptions = catalogue?.collection === collection ? catalogue.options : [];
+  const eligible = new Set(catalogOptions.flatMap(option => option.photoIds));
+  const assets = collection?.assets || [];
+  const sourceGroups = new Map();
+  for (const asset of assets.filter(item => eligible.has(item.id))) {
+    const key = sourceKey(asset);
+    if (!sourceGroups.has(key)) sourceGroups.set(key,[]);
+    sourceGroups.get(key).push(asset.id);
+  }
+  const selectedAsset = assets.find(asset => asset.id === selected[0]);
+  const preferred = selectedAsset && sourceGroups.has(sourceKey(selectedAsset)) ? sourceKey(selectedAsset) : sourceGroups.keys().next().value;
+  const source = sourceChoice?.collection === collection && sourceGroups.has(sourceChoice.key) ? sourceChoice.key : preferred;
+  const sourceIds = new Set(sourceGroups.get(source) || []);
+  const options = catalogOptions.map(option => ({...option, photoIds:option.photoIds.filter(id => sourceIds.has(id))}))
+    .filter(option => option.photoIds.length > 0 && option.count <= option.photoIds.length);
   const available = products.filter(product => options.some(option => option.products.includes(product.key)));
   const productKeys = available.map(item => item.key).join(',');
   useEffect(() => { onProducts(productKeys); }, [onProducts, productKeys]);
@@ -70,7 +118,7 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   function start(productKey, next) {
     setChosen({ productKey, layoutId: next.id });
     const eligibleSelected = selected.filter(id => next.photoIds.includes(id)).slice(0,next.count);
-    setPhotos(next.count && next.photoIds.length === 1 ? [next.photoIds[0]] : eligibleSelected);
+    setPhotos(next.count && next.photoIds.length === next.count ? next.photoIds : eligibleSelected);
     setCheckout(false);
   }
   function add() {
@@ -84,21 +132,22 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   const items = cart.filter(item => item.collection === collection);
 
   return <section className="shop-section event-keepsakes">
-    <h2>Your event’s keepsakes</h2>
-    <p>Staging preview · Try personalization and a simulated checkout.</p>
+    <div className="event-keepsake-heading">
+      <h2>Take the moment home</h2>
+      <p>Your event’s designs, personalized with the photos from your booth session.</p>
+      {sourceGroups.size > 1 && <label>Photo session <select value={source} onChange={event => {
+        setSourceChoice({collection,key:event.target.value});
+        setChosen(null);
+      }}>
+        {[...sourceGroups.entries()].map(([key,ids],index) => <option key={key} value={key}>
+          Session {index+1} · {ids.length} photo{ids.length===1?'':'s'}
+        </option>)}
+      </select></label>}
+    </div>
     <div className="shop-products">
-      {available.map(item => <article className="shop-product" key={item.key}>
-        <EventCardPreview product={item} option={options.find(variant => variant.products.includes(item.key) && variant.count === 1) ??
-            options.find(variant => variant.products.includes(item.key))}
-          selected={selected} retailImage={retailImage}/>
-        <div className="event-keepsake-body">
-          <h3>{item.title}</h3>
-          {options.filter(variant => variant.products.includes(item.key)).map((variant,index) =>
-            <button className="event-keepsake-option" type="button" key={variant.id} onClick={() => start(item.key, variant)}>
-              {variant.event ? `${variant.event} · ` : ''}{label(variant)} · Design {index+1}
-            </button>)}
-        </div>
-      </article>)}
+      {available.map(item => <ProductOptions key={source + ':' + item.key} product={item}
+        options={options.filter(option => option.products.includes(item.key))}
+        retailImage={retailImage} start={start}/>)}
     </div>
     {product && option && <section ref={configuration} tabIndex={-1} className="event-keepsake-config" aria-label="Personalize your keepsake">
       <h3>{product.title} · {label(option)}</h3>

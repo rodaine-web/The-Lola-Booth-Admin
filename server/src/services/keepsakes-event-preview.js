@@ -21,13 +21,11 @@ async function previewScope(token) {
     const settings = await keepsakesSettings(albumId);
     if (!settings.enabled) continue;
     const photos = assets.filter(asset => asset.albumId === albumId);
-    const originals = photos.filter(allowedPhoto);
-    const composites = settings.brandedMerchandise
-      ? photos.filter(asset => asset.kind === 'COMPOSITE' && asset.merchandise_eligible)
-      : [];
-    // A photo-only capability can have an approved standalone composite with no linked raw.
-    // Use only the photos resolved by that capability, never other album media.
-    authorized.push(...(originals.length ? originals : composites));
+    const originalSessions = new Set(photos.filter(allowedPhoto).map(asset => asset.session_id || asset.id));
+    // A standalone composite can be used only when its own session has no authorized raw.
+    authorized.push(...photos.filter(asset => allowedPhoto(asset) ||
+      (settings.brandedMerchandise && asset.kind === 'COMPOSITE' && asset.merchandise_eligible &&
+        !originalSessions.has(asset.session_id || asset.id))));
   }
   return { assets: authorized, albums };
 
@@ -66,7 +64,8 @@ export async function eventLayoutPreview(token, revision, photoIds) {
   const slots = layout.variant.split('~')[0].split(':')[2] || '1';
   const count = slots === 'display' ? 0 : Number(slots);
   const ordered = photoIds.map(id => assets.find(asset => asset.id === id && asset.albumId === layout.album_id));
-  if (photoIds.length > count || new Set(photoIds).size !== photoIds.length || ordered.some(asset => !asset)) throw unavailable();
+  if (photoIds.length > count || new Set(photoIds).size !== photoIds.length || ordered.some(asset => !asset) ||
+      new Set(ordered.map(asset => asset.session_id || asset.id)).size > 1) throw unavailable();
   const overlay = await sharp(layout.artwork).resize({ width: 700, height: 700, fit: 'inside' }).ensureAlpha().png().toBuffer();
   if (!count) return overlay;
   const { data, info } = await sharp(overlay).raw().toBuffer({ resolveWithObject: true });
