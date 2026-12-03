@@ -56,7 +56,7 @@ export async function customerSamples(token) {
  const {assets}=await previewScope(token);
  const albumIds=[...new Set(assets.map(asset=>asset.albumId))];
  const {rows}=await query(`SELECT ${fields} FROM keepsakes_event_samples WHERE album_id=ANY($1::uuid[]) AND enabled ORDER BY slot,id`,[albumIds]);
- return {options:rows.map(row=>({id:row.id,albumId:row.album_id,orientation:row.orientation,count:row.photo_count,label:row.label,
+ return {options:rows.map(row=>({id:row.id,revision:row.revision,albumId:row.album_id,orientation:row.orientation,count:row.photo_count,label:row.label,
   products:[row.product],photoIds:assets.filter(asset=>asset.albumId===row.album_id).map(asset=>asset.id)}))};
 }
 export async function customerSampleImage(token,id) {

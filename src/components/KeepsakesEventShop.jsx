@@ -71,7 +71,10 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   const [sourceChoice,setSourceChoice] = useState(null);
   const [photoIds, setPhotos] = useState([]);
   const [cart, setCart] = useState([]);
-  const [checkout, setCheckout] = useState(false);
+  const [checkout, setCheckout] = useState(null);
+  const [saving,setSaving]=useState(false);
+  const [saveError,setSaveError]=useState('');
+  const checkoutAttempt=useRef(null);
   const [editingBack,setEditingBack]=useState(false);
   const [cartOpen,setCartOpen]=useState(false);
   const configuration = useRef(null);
@@ -137,6 +140,21 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   }
 
   const items = cart.filter(item => item.collection === collection);
+  async function saveTestOrder(){
+    if(saving||!items.length)return;
+    const itemIds=items.map(item=>item.id).join(',');
+    if(checkoutAttempt.current?.itemIds!==itemIds)checkoutAttempt.current={itemIds,requestId:crypto.randomUUID()};
+    setSaving(true);setSaveError('');
+    try{
+      const receipt=await retail('event-test-orders',{
+        requestId:checkoutAttempt.current.requestId,
+        items:items.map(item=>({sampleId:item.option.id,revision:item.option.revision,captureIds:item.photos,postcard:item.postcard})),
+      });
+      setCheckout(receipt);
+      setCart(rows=>rows.filter(row=>!items.some(item=>item.id===row.id)));
+    }catch(error){setSaveError(error.message);}
+    finally{setSaving(false);}
+  }
 
   return <>
     {sourceGroups.size > 1 && <div className="shop-section event-keepsake-heading"><label>Photo session <select value={source} onChange={event => {
@@ -208,13 +226,13 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
          {item.photos.map((id,index)=><figure key={id}><GuestPhoto asset={collection.assets.find(asset=>asset.id===id)} alt={`Photo to print ${index+1}`}/></figure>)}
         </div>
         {item.postcard&&<p>{item.postcard.recipients.length} postcard{item.postcard.recipients.length===1?'':'s'} · sender and recipient addresses entered.</p>}
-        <button type="button" onClick={() => setCart(rows => rows.filter(row => row.id !== item.id))}>Remove</button>
+        <button type="button" disabled={saving} onClick={() => setCart(rows => rows.filter(row => row.id !== item.id))}>Remove</button>
       </article>)}
-      {items.length > 0 && <button type="button" className="shop-button" onClick={() => {
-        setCart(rows => rows.filter(row => row.collection !== collection));
-        setCheckout(true);
-      }}>Simulate checkout</button>}
-      {checkout && <p role="status">Simulated order complete. No payment collected.</p>}
+      {saveError&&<p role="alert">{saveError}</p>}
+      {items.length > 0 && <button type="button" className="shop-button" disabled={saving} onClick={saveTestOrder}>
+        {saving?'Saving test order…':'Save staging test order'}
+      </button>}
+      {checkout && <p role="status">Test order saved. Reference {checkout.id}. No payment collected.</p>}
     </section>}
     </dialog>}
   </>;
