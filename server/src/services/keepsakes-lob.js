@@ -12,12 +12,15 @@ import {POSTCARD_FONTS,POSTCARD_COLORS,DEFAULT_MESSAGE_FONT,DEFAULT_MESSAGE_COLO
 const registeredFonts = new Map(POSTCARD_FONTS.map(font => [font.id, GlobalFonts.registerFromPath(fileURLToPath(new URL('../../../public/'+font.file,import.meta.url)),font.family)]));
 const fail = (message, code = 'KEEPSAKES_LOB_INVALID', status = 422, details) => {throw new AppError(message, status, code, details);};
 
-function assertSandbox(config) {
+import {eventKeepsakesLiveEnabled} from '../../../shared/keepsakes-environment.js';
+function lobKey(config,liveEvent) {
+  if(liveEvent&&eventKeepsakesLiveEnabled(config))return config.LOB_LIVE_API_KEY;
   const environment = config.APP_ENV || config.NODE_ENV;
   if (!['staging', 'development', 'test'].includes(environment) || config.APP_ENV === 'production'
       || config.LOB_STAGING_TEST_ENABLED !== 'true' || !/^test_[A-Za-z0-9]+$/.test(config.LOB_TEST_API_KEY || '')) {
     fail('Guest postcard fulfillment requires the explicitly enabled Lob sandbox and a test secret key.', 'KEEPSAKES_LOB_SANDBOX_REQUIRED', 403);
   }
+  return config.LOB_TEST_API_KEY;
 }
 
 async function backCanvas(bytes) {
@@ -128,10 +131,10 @@ function postcardResult(value, expectedId) {
     failure_code: safeText(value.failure_reason?.error_code || value.failure_reason?.code)};
 }
 
-async function lobRequest(path, options, request, config, expectedId) {
+async function lobRequest(path, options, request, key, expectedId) {
   let response;
   try {
-    response = await request(`https://api.lob.com/v1/${path}`, {...options, headers: {Authorization: 'Basic ' + Buffer.from(`${config.LOB_TEST_API_KEY}:`).toString('base64'), ...options.headers}, signal: AbortSignal.timeout(45000), redirect: 'error'});
+    response = await request(`https://api.lob.com/v1/${path}`, {...options, headers: {Authorization: 'Basic ' + Buffer.from(`${key}:`).toString('base64'), ...options.headers}, signal: AbortSignal.timeout(45000), redirect: 'error'});
   } catch {
     fail('Lob sandbox outcome is unconfirmed. Reconcile provider history before retrying.', 'KEEPSAKES_LOB_OUTCOME_UNKNOWN', 502, {outcomeUnknown: true, retryable: false});
   }
@@ -150,8 +153,8 @@ async function lobRequest(path, options, request, config, expectedId) {
  * Lob keys expire after 24 hours: ambiguous older attempts require operator
  * reconciliation, never a fresh key or an automatic replay.
  */
-export async function sendKeepsakesLob({idempotencyKey, front, back, to, from, quantity = 1,prepared=false} = {}, request = fetch, config = process.env) {
-  assertSandbox(config);
+export async function sendKeepsakesLob({idempotencyKey, front, back, to, from, quantity = 1,prepared=false,liveEvent=false} = {}, request = fetch, config = process.env) {
+  const key=lobKey(config,liveEvent);
   if (quantity !== 1) fail('Persist a separate recipient/copy reservation for each postcard.', 'KEEPSAKES_LOB_QUANTITY');
   if (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._:-]{1,256}$/.test(idempotencyKey)) fail('A persisted postcard idempotency key is required.', 'KEEPSAKES_LOB_IDEMPOTENCY');
   const recipient = keepsakesLobAddress(to), sender = keepsakesLobAddress(from);
@@ -161,17 +164,17 @@ export async function sendKeepsakesLob({idempotencyKey, front, back, to, from, q
   const form = new FormData();
   for (const [prefix, address] of [['to', recipient], ['from', sender]]) for (const [key, value] of Object.entries(address)) if (value) form.append(`${prefix}[${key}]`, value);
   form.append('size', '4x6'); form.append('mail_type', 'usps_first_class'); form.append('use_type', 'operational');
-  form.append('description', 'The Lola Keepsakes guest-purchased postcard · sandbox');
+  form.append('description', 'The Lola Keepsakes guest-purchased postcard');
   form.append('metadata[keepsakes_reservation]', idempotencyKey);
   form.append('front', new Blob([frontPng], {type: 'image/png'}), 'keepsakes-front.png');
   form.append('back', new Blob([backPng], {type: 'image/png'}), 'keepsakes-approved-back.png');
-  return lobRequest('postcards', {method: 'POST', headers: {'Idempotency-Key': idempotencyKey}, body: form}, request, config);
+  return lobRequest('postcards', {method: 'POST', headers: {'Idempotency-Key': idempotencyKey}, body: form}, request, key);
 }
 
-export async function reconcileKeepsakesLob(id, request = fetch, config = process.env) {
-  assertSandbox(config);
+export async function reconcileKeepsakesLob(id, request = fetch, config = process.env,{liveEvent=false}={}) {
+  const key=lobKey(config,liveEvent);
   if (!/^psc_[a-zA-Z0-9]+$/.test(id || '')) fail('A persisted Lob postcard reference is required.', 'KEEPSAKES_LOB_REFERENCE');
-  return lobRequest(`postcards/${encodeURIComponent(id)}`, {method: 'GET'}, request, config, id);
+  return lobRequest(`postcards/${encodeURIComponent(id)}`, {method: 'GET'}, request, key, id);
 }
 
 export async function validatePreparedKeepsakesLob(front,back){

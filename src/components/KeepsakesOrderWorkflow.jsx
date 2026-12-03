@@ -42,7 +42,7 @@ function EventArtworkReview({id,data,writable,busy,act}){
  }
  return <section className="kw-step-panel">
   <h2>Prepare event keepsake artwork</h2>
-  <p>Download the ordered captures and upload the finished print front for each item. Postcards enter the existing Lob test proof queue for separate approval.</p>
+  <p>Download the ordered captures and upload the finished print front for each item. Postcards enter the Lob {data.order.mode==='TEST'?'test ':''}proof queue for separate approval.</p>
   {items.map((item,index)=><article key={index} className="kw-package">
    <h3>{item.product.title} · {item.eventDesign.orientation} · {item.assets.length} photo(s)</h3>
    <p>{item.eventDesign.label||item.eventDesign.id}</p>
@@ -59,7 +59,7 @@ function EventArtworkReview({id,data,writable,busy,act}){
   <label className="kw-confirm"><input type="checkbox" checked={confirmed} disabled={!writable||busy||revisions.some(revision=>!revision)}
    onChange={event=>setConfirmed(event.target.checked)}/>I reviewed every print front against the selected design and ordered captures.</label>
   <button type="button" className="ka-primary" disabled={!writable||busy||!confirmed||revisions.some(revision=>!revision)}
-   onClick={()=>act(()=>api.post(`${path}/release`,{confirmed:true,revisions}),'Staging order released to fulfillment.')}>Release to staging fulfillment</button>
+   onClick={()=>act(()=>api.post(`${path}/release`,{confirmed:true,revisions}),data.order.mode==='TEST'?'Staging order released to fulfillment.':'Order released to fulfillment.')}>{data.order.mode==='TEST'?'Release to staging fulfillment':'Release to fulfillment'}</button>
  </section>;
 }
 export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialLane='ALL',onBack,onChange}){
@@ -76,7 +76,7 @@ export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialL
  useEffect(()=>{if(data&&initialLane==='REVIEW'&&jobs.some(j=>j.status==='REQUIRES_REVIEW')){setLane(orderLane(jobs.find(j=>j.status==='REQUIRES_REVIEW').provider));return;}if(data&&!jobs.some(j=>orderLane(j.provider)===lane))setLane(jobs.some(j=>orderLane(j.provider)==='DIGITAL')?'DIGITAL':jobs.some(j=>orderLane(j.provider)==='IN_HOUSE')?'IN_HOUSE':'INTEGRATION');},[data?.order.id,jobs.length]);
  async function act(work,message){setBusy(true);setError('');setNotice('');try{await work();await load();setChecked(false);setLabelApproval({});setNotice(message);onChange();heading.current?.focus();}catch(e){setError(e.message);}finally{setBusy(false);}}
  const progress=action=>act(()=>api.post(`${base}/orders/${id}/progress`,{action,confirmed:true,...(action==='SHIP'&&!packages.length?{tracking:inHouse.filter(j=>j.status==='FULFILLED').map(j=>({jobId:j.id,...manual[j.id]}))}:{})}),{CONFIRM:'Order confirmed. Your print files are ready for fulfillment.',FULFILL:'Order fulfilled. Create the shipping label below.',SHIP:'Order marked shipped. The customer’s shipping email is queued.'}[action]);
- const artworkHold=data?.order.mode==='TEST'&&data?.order.status==='REQUIRES_REVIEW'&&data?.order.last_error==='Test payment confirmed. Event design order held for artwork review.'&&data.order.snapshot.items.every(item=>item.eventDesign);
+ const artworkHold=data?.order.status==='REQUIRES_REVIEW'&&['Event design order held for artwork review.','Test payment confirmed. Event design order held for artwork review.'].includes(data?.order.last_error)&&data.order.snapshot.items.every(item=>item.eventDesign);
  const canProcess=canFulfill&&!orderHasGlobalHold(data?.order,jobs);
  const allLabelsReady=packages.length>0&&packages.every(p=>p.label?.status==='READY');
  const confirmedPackages=packages.filter(p=>p.label?.status==='READY');
