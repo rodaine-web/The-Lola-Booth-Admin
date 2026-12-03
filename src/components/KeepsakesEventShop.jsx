@@ -154,7 +154,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
       const variant=variants.find(row=>row.orientation?.toLowerCase()===option.orientation)
         ||variants.find(row=>!row.orientation)
         ||(product.key==='postcard'||option.orientation==='square'?variants[0]:null);
-      if(!product.available||!variant){
+      if(!(product.available||product.eventAvailable)||!variant){
         setSaveError(`${product.title} is available to preview. Ordering for this design is still being configured.`);
         return;
       }

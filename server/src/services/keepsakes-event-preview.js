@@ -19,6 +19,10 @@ export async function previewScope(token) {
   const { assets, albums, session } = await sessionAssets(token);
   const authorized = [];
   for (const albumId of new Set(assets.map(asset => asset.albumId))) {
+    if(process.env.APP_ENV==='production'){
+      const launch=await query('SELECT 1 FROM gallery_albums WHERE id=$1 AND keepsakes_store_live',[albumId]);
+      if(!launch.rowCount)continue;
+    }
     const settings = await keepsakesSettings(albumId);
     if (!settings.enabled) continue;
     const photos = assets.filter(asset => asset.albumId === albumId);
