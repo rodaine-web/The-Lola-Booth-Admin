@@ -1,3 +1,4 @@
+import { transparentOpenings } from '../../shared/keepsakes-layout-openings.js';
 import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import CoreKeepsakePreview from './CoreKeepsakePreview.jsx';
@@ -56,7 +57,7 @@ function variantKey(group, orientation, count) {
 function layoutLabel(variant) {
   const [, orientation = 'square', count = '1'] = variant.split(':');
   const format = orientation === 'portrait' ? 'Portrait' : orientation === 'landscape' ? 'Landscape' : 'Square';
-  return `${format} · ${count} photo${count === '1' ? '' : 's'}`;
+  return count === 'display' ? `${format} · Finished artwork` : `${format} · ${count} photo${count === '1' ? '' : 's'}`;
 }
 
 function LayoutUploads({ group, path, layouts, onSaved }) {
@@ -65,8 +66,7 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const keys = pending.map(item => variantKey(group, item.orientation, item.count));
-  const assigned = keys.filter((_, index) => pending[index].count);
-  const duplicate = new Set(assigned).size !== assigned.length;
+  const duplicate = new Set(keys).size !== keys.length;
 
   async function choose(files) {
     setBusy(true);
@@ -78,10 +78,24 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
         if (file.size > 6_250_000 || !/\.png$/i.test(file.name)) throw new Error();
         const bitmap = await createImageBitmap(file);
         const { width, height } = bitmap;
-        bitmap.close();
-        if ((shared && width === height) || width * height > 16_000_000) throw new Error();
+        let count = '1';
+        try {
+          if ((shared && width === height) || width * height > 16_000_000) throw new Error();
+          if (shared) {
+            const scale = 700 / Math.max(width, height);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(width * scale));
+            canvas.height = Math.max(1, Math.round(height * scale));
+            const context = canvas.getContext('2d', { willReadFrequently: true });
+            context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+            const openings = transparentOpenings(pixels, canvas.width, canvas.height).length;
+            count = openings >= 1 && openings <= 4 ? String(openings) : 'display';
+          }
+        } finally {
+          bitmap.close();
+        }
         const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
-        const count = !shared ? '1' : file.name.match(/(?:^|[^a-z0-9])([1-4])[-_ ]*photos?(?:[^a-z0-9]|$)/i)?.[1] ?? '';
         items.push({ file, orientation, count });
       } catch {
         rejected.push(file.name);
@@ -94,7 +108,7 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
 
   async function upload(event) {
     event.preventDefault();
-    if (duplicate || pending.some(item => !item.count)) return;
+    if (duplicate) return;
     setBusy(true);
     const failed = [];
     for (const item of pending) {
@@ -126,18 +140,12 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
         }}/></label>
       {pending.map((item, index) => <div key={index}>
         <span>{item.file.name} · {item.orientation}</span>
-        {shared && <label> Photo count <select value={item.count} required disabled={busy}
-          onChange={event => setPending(current => current.map((row, position) =>
-            position === index ? { ...row, count: event.target.value, error: '' } : row))}>
-          <option value="">Choose</option>
-          {[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}</option>)}
-        </select></label>}
         {item.count && layouts[keys[index]] && <span> · Replaces saved PNG</span>}
         <button type="button" disabled={busy} onClick={() => setPending(current => current.filter((_, position) => position !== index))}>Remove file</button>
         {item.error && <p role="alert">{item.error}</p>}
       </div>)}
-      {duplicate && <p role="alert">Choose a different photo count or remove duplicate files for the same orientation.</p>}
-      {pending.length > 0 && <button disabled={busy || duplicate || pending.some(item => !item.count)}>Upload {pending.length} PNGs</button>}
+      {duplicate && <p role="alert">Remove duplicate files for the same layout option before uploading.</p>}
+      {pending.length > 0 && <button disabled={busy || duplicate}>Upload {pending.length} PNGs</button>}
       {message && <p role="status">{message}</p>}
     </form>
     {Object.values(layouts).filter(layout => layout.variant.split(':')[0] === group).map(layout =>
