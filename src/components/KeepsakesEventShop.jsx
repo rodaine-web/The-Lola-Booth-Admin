@@ -169,7 +169,12 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
         })}
       </div>}
       <div className="event-keepsake-proof">
-       <figure><ProductSampleImage product={product} option={option} retailImage={retailImage}/><figcaption>Product example</figcaption></figure>
+       <figure className={product.key==='postcard'?'event-postcard-front':undefined}>
+        <div className={product.key==='postcard'?'event-postcard-sheet':undefined}>
+         <ProductSampleImage product={product} option={option} retailImage={retailImage}/>
+        </div>
+        <figcaption>{product.key==='postcard'?'Postcard front example':'Product example'}</figcaption>
+       </figure>
       </div>
       {product.key==='postcard'&&editingBack?<KeepsakesSamplePostcard key={option.albumId} sampleId={backSample.id}
        retailImage={retailImage} onBack={()=>setEditingBack(false)} onAdd={add}/>:
@@ -186,7 +191,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
          <figure><ProductSampleImage product={item.product} option={item.option} retailImage={retailImage}/><figcaption>Product example</figcaption></figure>
          {item.photos.map((id,index)=><figure key={id}><GuestPhoto asset={collection.assets.find(asset=>asset.id===id)} alt={`Photo to print ${index+1}`}/></figure>)}
         </div>
-        {item.postcard&&<p>{item.postcard.recipients.length} postcard{item.postcard.recipients.length===1?'':'s'} · return and recipient addresses entered.</p>}
+        {item.postcard&&<p>{item.postcard.recipients.length} postcard{item.postcard.recipients.length===1?'':'s'} · sender and recipient addresses entered.</p>}
         <button type="button" onClick={() => setCart(rows => rows.filter(row => row.id !== item.id))}>Remove</button>
       </article>)}
       {items.length > 0 && <button type="button" className="shop-button" onClick={() => {
