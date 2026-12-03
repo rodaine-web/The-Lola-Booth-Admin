@@ -69,7 +69,7 @@ keepsakesPublicRouter.get('/photos/commerce/event-samples/:id/image',asyncHandle
  res.type('image/webp').send(await eventSamples.customerSampleImage(photoBearer(req),id.parse(req.params.id)));
 }));
 keepsakesPublicRouter.post('/photos/commerce/event-samples/:id/postcard-back',asyncHandler(async(req,res)=>{
- const design=z.object({message:z.string().max(600),messageFont:z.enum(POSTCARD_FONTS.map(f=>f.id)),messageColor:z.enum(POSTCARD_COLORS.map(c=>c.value))}).strict().parse(req.body);
+ const design=z.object({message:z.string().max(600),messageFont:z.enum(POSTCARD_FONTS.map(f=>f.id)),messageColor:z.enum(POSTCARD_COLORS.map(c=>c.value)),postcardArtworkColor:z.string().regex(/^#[0-9a-f]{6}$/i).default('#111111')}).strict().parse(req.body);
  res.type('image/png').send(await eventSamples.postcardSampleBack(photoBearer(req),id.parse(req.params.id),design));
 }));
 keepsakesPublicRouter.get('/photos/commerce/event-layouts',wrap(r=>eventPreview.eventLayoutOptions(photoBearer(r))));

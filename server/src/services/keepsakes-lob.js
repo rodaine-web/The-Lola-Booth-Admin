@@ -5,7 +5,7 @@ import {AppError} from '../utils/errors.js';
 import {normalizeUsMailAddress} from '../../../shared/us-mail-address.js';
 import {renderPhoto} from './lob-print-ready-service.js';
 import {STANDARD_POSTCARD_TEMPLATE,STANDARD_POSTCARD_MESSAGE,STANDARD_POSTCARD_LINES} from '../../../shared/postcard-template.js';
-import {themeStandardPostcard} from './keepsakes-postcard-template.js';
+import {themeStandardPostcard,themeEventPostcard} from './keepsakes-postcard-template.js';
 
 const WIDTH = 1875, HEIGHT = 1275, SAFE = 37;
 import {POSTCARD_FONTS,POSTCARD_COLORS,DEFAULT_MESSAGE_FONT,DEFAULT_MESSAGE_COLOR} from '../../../shared/postcard-message-styles.js';
@@ -68,9 +68,12 @@ function wrapMessage(message, context, maxWidth) {
  * message zone is drawn upon. No resize, brand relocation or guessed text area.
  * An empty message requires no zone. Output is always full-resolution PNG.
  */
-export async function renderKeepsakesPostcardBack({bytes, message = '', messageZone, zone, messageFont=DEFAULT_MESSAGE_FONT, messageColor=DEFAULT_MESSAGE_COLOR,backTemplate,postcardArtworkColor='#111111'} = {}) {
+export async function renderKeepsakesPostcardBack({bytes, message = '', messageZone, zone, messageFont=DEFAULT_MESSAGE_FONT, messageColor=DEFAULT_MESSAGE_COLOR,backTemplate,postcardArtworkColor='#111111',themeApprovedArtwork=false} = {}) {
   const standard=backTemplate===STANDARD_POSTCARD_TEMPLATE;
-  const canvas = await backCanvas(standard?await themeStandardPostcard(bytes,postcardArtworkColor):bytes);
+  let canvas = await backCanvas(standard?await themeStandardPostcard(bytes,postcardArtworkColor):bytes);
+  if(!standard&&themeApprovedArtwork&&postcardArtworkColor!=='#111111'){
+    canvas=await backCanvas(await themeEventPostcard(canvas,postcardArtworkColor));
+  }
   if (typeof message !== 'string' || message.length > 600 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(message)) fail('The postcard message is invalid.');
   const font=POSTCARD_FONTS.find(font=>font.id===messageFont);
   if(!font||!POSTCARD_COLORS.some(color=>color.value===messageColor))fail('Choose one of the available postcard fonts and ink colors.');

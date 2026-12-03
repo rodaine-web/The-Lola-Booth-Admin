@@ -6,7 +6,7 @@ import {keepsakesAddress} from '../../shared/keepsakes.js';
 const MESSAGE_LIMIT = 600;
 
 export default function KeepsakesSamplePostcard({sampleId,retailImage,onBack,onAdd}){
- const [design,setDesign]=useState({message:'',messageFont:DEFAULT_MESSAGE_FONT,messageColor:DEFAULT_MESSAGE_COLOR});
+ const [design,setDesign]=useState({message:'',messageFont:DEFAULT_MESSAGE_FONT,messageColor:DEFAULT_MESSAGE_COLOR,postcardArtworkColor:'#111111'});
  const [proof,setProof]=useState(null);
  const [step,setStep]=useState('design');
  const [quantity,setQuantity]=useState(1);
@@ -41,6 +41,9 @@ export default function KeepsakesSamplePostcard({sampleId,retailImage,onBack,onA
    <p role={current?.error?'alert':'status'}>{current?.error||'Preparing your postcard back…'}</p>}
   </div>
   {step==='design'?<>
+   <label>Postcard artwork color <input type="color" value={design.postcardArtworkColor}
+    onChange={e=>setDesign({...design,postcardArtworkColor:e.target.value})}/></label>
+   <small>Changes the black artwork on the back. Choose a dark color for a readable QR code.</small>
    <label>Message<textarea value={design.message} maxLength={MESSAGE_LIMIT} aria-describedby="event-postcard-message-limit" onChange={e=>setDesign({...design,message:e.target.value})}/></label>
    <small id="event-postcard-message-limit">{design.message.length} / {MESSAGE_LIMIT} characters</small>
    <label>Font<select value={design.messageFont} onChange={e=>setDesign({...design,messageFont:e.target.value})}>

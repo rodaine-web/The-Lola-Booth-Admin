@@ -86,5 +86,5 @@ export async function postcardSampleBack(token,id,design) {
  }
  const {rows:[product]}=await query("SELECT variants FROM keepsakes_products WHERE catalogue_key='postcard' AND provider='LOB' AND active AND retired_at IS NULL ORDER BY id LIMIT 1");
  const messageZone=product?.variants?.find(variant=>variant.messageZone)?.messageZone;
- return renderKeepsakesPostcardBack({...design,bytes:Buffer.concat(chunks),messageZone});
+ return renderKeepsakesPostcardBack({...design,bytes:Buffer.concat(chunks),messageZone,themeApprovedArtwork:true});
 }
