@@ -36,34 +36,31 @@ function ProductSampleImage({ product, option, retailImage }) {
     <p className="event-keepsake-body" role={image?.error?'alert':'status'}>{image?.error||'Loading product example…'}</p>;
 }
 
+const descriptions = {
+  postcard: 'Send a little hello to your loved ones.',
+  keychain: 'A favorite moment to carry.',
+  magnet: 'A little memory to enjoy every day.',
+  'jacketed-print': 'Presented in a folding photo jacket.',
+  'framed-photo': 'Ready to display.',
+  'acrylic-display': 'Set between clear acrylic panels.',
+  'metal-print': 'Printed on metal with a luminous finish.',
+  'premium-acrylic': 'UV printed directly onto acrylic.',
+};
+const price = cents => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
+
 function ProductOptions({ product, options, preferredOrientation, retailImage, start }) {
-  const [format, setFormat] = useState({});
-  const counts = [...new Set(options.map(option => option.count).filter(Boolean))].sort((a,b) => b-a);
-  const count = counts.includes(format.count) ? format.count : counts[0] || 0;
-  const matching = options.filter(option => option.count === count);
-  const orientations = [...new Set(matching.map(option => option.orientation))];
-  const orientation = [format.orientation, preferredOrientation].find(value => orientations.includes(value)) || orientations[0];
-  const designs = matching.filter(option => option.orientation === orientation);
-  const choice = designs.find(option => option.id === format.design) || designs[0];
-  if (!choice) return null;
+  const count=Math.max(...options.map(option=>option.count));
+  const matching=options.filter(option=>option.count===count);
+  const choice=matching.find(option=>option.orientation===preferredOrientation)||matching[0];
   return <article className="shop-product event-keepsake-card">
     <div className="event-keepsake-visual"><ProductSampleImage product={product} option={choice} retailImage={retailImage}/></div>
     <div className="event-keepsake-body">
       <h3>{product.title}</h3>
-      {product.description && <p>{product.description}</p>}
-      <div className="event-keepsake-fields">
-        {counts.length > 1 && <label>Photos<select value={count} onChange={event => setFormat({...format,count:Number(event.target.value)})}>
-          {counts.map(n => <option value={n} key={n}>{n} photo{n===1?'':'s'}</option>)}
-        </select></label>}
-        {orientations.length > 1 && <label>Orientation<select value={orientation} onChange={event => setFormat({...format,orientation:event.target.value})}>
-          {orientations.map(value => <option key={value} value={value}>{orientationLabel(value)}</option>)}
-        </select></label>}
-        {designs.length > 1 && <label>Design<select value={choice.id} onChange={event => setFormat({...format,design:event.target.value})}>
-          {designs.map((design,index) => <option key={design.id} value={design.id}>Design {index+1}</option>)}
-        </select></label>}
+      <p>{descriptions[product.key]||product.description}</p>
+      <div className="event-card-action">
+        {product.retailCents!=null&&<strong>{price(product.retailCents)}</strong>}
+        <button className="event-store-button" type="button" onClick={()=>start(product.key,choice)}>Personalize <span aria-hidden="true">↗</span></button>
       </div>
-      <p className="event-keepsake-format">{label(choice)}</p>
-      <button className="shop-button" type="button" onClick={() => start(product.key, choice)}>{count ? 'Personalize' : 'Preview design'}</button>
     </div>
   </article>;
 }
@@ -76,8 +73,12 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   const [cart, setCart] = useState([]);
   const [checkout, setCheckout] = useState(false);
   const [editingBack,setEditingBack]=useState(false);
+  const [cartOpen,setCartOpen]=useState(false);
   const configuration = useRef(null);
-  useEffect(() => { if (chosen) configuration.current?.focus(); }, [chosen]);
+  useEffect(()=>{
+    const dialog=configuration.current;
+    if(dialog&&!dialog.open&&(chosen||cartOpen))dialog.showModal();
+  },[chosen,cartOpen]);
 
   useEffect(() => {
     if (!collection || !enabled) return;
@@ -110,10 +111,16 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   const product = available.find(item => item.key === chosen?.productKey);
   const option = options.find(item => item.id === chosen?.layoutId && item.products.includes(product?.key));
   const selections = option ? photoIds.filter(id => option.photoIds.includes(id)) : [];
-  const postcardChoices = option && product?.key === 'postcard'
-    ? options.filter(item => item.albumId === option.albumId && item.count === option.count && item.products.includes('postcard')) : [];
-  const postcardOrientations = [...new Set(postcardChoices.map(item => item.orientation))];
-  const backSample = postcardChoices[0];
+  const variants=options.filter(item=>item.albumId===option?.albumId&&item.products.includes(product?.key));
+  const counts=[...new Set(variants.map(item=>item.count))].sort((a,b)=>b-a);
+  const matching=variants.filter(item=>item.count===option?.count);
+  const orientations=[...new Set(matching.map(item=>item.orientation))];
+  const designs=matching.filter(item=>item.orientation===option?.orientation);
+  const backSample=product?.key==='postcard'?variants[0]:null;
+  function changeOption(next){
+    setChosen({productKey:product.key,layoutId:next.id});
+    setPhotos(current=>next.photoIds.length===next.count?next.photoIds:current.filter(id=>next.photoIds.includes(id)).slice(0,next.count));
+  }
   function start(productKey, next) {
     setChosen({ productKey, layoutId: next.id });
     const eligibleSelected = selected.filter(id => next.photoIds.includes(id)).slice(0,next.count);
@@ -126,6 +133,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
     const item = { product, option, photos: selections, postcard, id: crypto.randomUUID(), collection };
     setCart(items => [...items, item]);
     setChosen(null);
+    setCartOpen(true);
   }
 
   const items = cart.filter(item => item.collection === collection);
@@ -143,20 +151,36 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
       const matching = options.filter(option => option.products.includes(item.key));
       return matching.length ? <ProductOptions key={source + ':' + reference?.id + ':' + item.key} product={item}
         preferredOrientation={preferredOrientation} options={matching} retailImage={retailImage} start={start}/> : null;
-    })}
-    {product && option && <section ref={configuration} tabIndex={-1} className="event-keepsake-config" aria-label="Personalize your keepsake">
-      <h3>{product.title} · {label(option)}</h3>
-      {postcardOrientations.length > 1 && <label>Front orientation <select value={option.orientation}
-        onChange={event => {
-          const next = postcardChoices.find(item => item.orientation === event.target.value);
-          if (next) setChosen({ productKey:product.key, layoutId:next.id });
-        }}>
-        {postcardOrientations.map(value => <option value={value} key={value}>{orientationLabel(value)}</option>)}
+    },()=>{setCheckout(false);setCartOpen(true);},items.reduce((sum,item)=>sum+(item.postcard?.recipients.length||1),0),enabled&&Boolean(collection)&&catalogue?.collection!==collection)}
+    {(product&&option||cartOpen)&&<dialog ref={configuration} className="event-store-dialog" aria-labelledby="event-dialog-title"
+      onClose={()=>{setChosen(null);setCartOpen(false);}}>
+      <header><h2 id="event-dialog-title">{product?.title||'Preview cart'}</h2>
+       <form method="dialog"><button className="event-store-button" aria-label="Close dialog">×</button></form>
+      </header>
+    {product && option && <div className="event-store-editor">
+      <figure className="event-store-front">
+        <div className={product.key==='postcard'?'event-postcard-sheet':undefined}>
+         <ProductSampleImage product={product} option={option} retailImage={retailImage}/>
+        </div>
+        <figcaption>{product.key==='postcard'?'Postcard front example':'Product example'}</figcaption>
+      </figure>
+      <section className="event-store-editor-controls">
+      <h3>{editingBack?'Customize your postcard':'Choose your options'}</h3>
+      <p className="event-keepsake-format">{label(option)}</p>
+      {counts.length>1&&!editingBack&&<label>Photos <select value={option.count} onChange={event=>{
+        const candidates=variants.filter(item=>item.count===Number(event.target.value));
+        changeOption(candidates.find(item=>item.orientation===option.orientation)||candidates[0]);
+      }}>{counts.map(count=><option key={count} value={count}>{count} photo{count===1?'':'s'}</option>)}</select></label>}
+      {orientations.length>1&&<label>{product.key==='postcard'?'Front orientation':'Orientation'} <select value={option.orientation}
+        onChange={event=>changeOption(matching.find(item=>item.orientation===event.target.value))}>
+        {orientations.map(value=><option value={value} key={value}>{orientationLabel(value)}</option>)}
       </select></label>}
-      {!option.count ? <p>This finished design is available to preview.</p> :
-        option.photoIds.length < option.count ? <p>This layout needs {option.count} photos. This link provides {option.photoIds.length}.</p> :
-          <p>Choose {option.count === 1 ? 'a photo' : `${option.count} photos in the order you want them placed`}.</p>}
-      {!editingBack&&<div className="shop-photo-picker">
+      {designs.length>1&&<label>Design <select value={option.id} onChange={event=>changeOption(designs.find(item=>item.id===event.target.value))}>
+       {designs.map((item,index)=><option key={item.id} value={item.id}>{item.label||`Design ${index+1}`}</option>)}
+      </select></label>}
+      {!editingBack&&<p>{option.photoIds.length===option.count?'Your selected photos will be used for this item.':
+       `Choose ${option.count===1?'a photo':option.count+' photos in the order you want them placed'}.`}</p>}
+      {!editingBack&&option.photoIds.length>option.count&&<div className="shop-photo-picker">
         {option.count > 0 && option.photoIds.map((id, index) => {
           const asset = collection.assets.find(item => item.id === id);
           const position = selections.indexOf(id);
@@ -168,23 +192,15 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
           </button>;
         })}
       </div>}
-      <div className="event-keepsake-proof">
-       <figure className={product.key==='postcard'?'event-postcard-front':undefined}>
-        <div className={product.key==='postcard'?'event-postcard-sheet':undefined}>
-         <ProductSampleImage product={product} option={option} retailImage={retailImage}/>
-        </div>
-        <figcaption>{product.key==='postcard'?'Postcard front example':'Product example'}</figcaption>
-       </figure>
-      </div>
       {product.key==='postcard'&&editingBack?<KeepsakesSamplePostcard key={option.albumId} sampleId={backSample.id}
        retailImage={retailImage} onBack={()=>setEditingBack(false)} onAdd={add}/>:
        <button type="button" className="shop-button" disabled={selections.length!==option.count}
         onClick={()=>product.key==='postcard'?setEditingBack(true):add()}>
         {product.key==='postcard'?'Design postcard back':'Add to preview cart'}
        </button>}
-    </section>}
-    {(items.length > 0 || checkout) && <section className="event-keepsake-config" aria-label="Preview cart">
-      <h3>Preview cart</h3>
+    </section></div>}
+    {cartOpen && <section className="event-store-cart" aria-label="Preview cart">
+      {!items.length&&!checkout&&<p>Your preview cart is empty.</p>}
       {items.map(item => <article key={item.id} className="shop-configure">
         <h4>{item.product.title} · {label(item.option)}</h4>
         <div className="event-keepsake-proof">
@@ -200,5 +216,6 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
       }}>Simulate checkout</button>}
       {checkout && <p role="status">Simulated order complete. No payment collected.</p>}
     </section>}
+    </dialog>}
   </>;
 }
