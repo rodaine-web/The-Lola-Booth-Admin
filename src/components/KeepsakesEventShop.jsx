@@ -39,13 +39,13 @@ function EventCardPreview({ product, option, retailImage }) {
   </p>;
 }
 
-function ProductOptions({ product, options, retailImage, start }) {
+function ProductOptions({ product, options, preferredOrientation, retailImage, start }) {
   const [format, setFormat] = useState({});
   const counts = [...new Set(options.map(option => option.count).filter(Boolean))].sort((a,b) => b-a);
   const count = counts.includes(format.count) ? format.count : counts[0] || 0;
   const matching = options.filter(option => option.count === count);
   const orientations = [...new Set(matching.map(option => option.orientation))];
-  const orientation = orientations.includes(format.orientation) ? format.orientation : orientations[0];
+  const orientation = [format.orientation, preferredOrientation].find(value => orientations.includes(value)) || orientations[0];
   const designs = matching.filter(option => option.orientation === orientation);
   const choice = designs.find(option => option.id === format.design) || designs[0];
   if (!choice) return null;
@@ -102,6 +102,10 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   const preferred = selectedAsset && sourceGroups.has(sourceKey(selectedAsset)) ? sourceKey(selectedAsset) : sourceGroups.keys().next().value;
   const source = sourceChoice?.collection === collection && sourceGroups.has(sourceChoice.key) ? sourceChoice.key : preferred;
   const sourceIds = new Set(sourceGroups.get(source) || []);
+  const reference = sourceIds.has(selectedAsset?.id) ? selectedAsset : assets.find(asset => sourceIds.has(asset.id));
+  const preferredOrientation = reference?.width > 0 && reference?.height > 0 && reference.width !== reference.height
+    ? (reference.width > reference.height ? 'landscape' : 'portrait') : null;
+
   const options = catalogOptions.map(option => ({...option, photoIds:option.photoIds.filter(id => sourceIds.has(id))}))
     .filter(option => option.photoIds.length > 0 && option.count <= option.photoIds.length);
   const available = products.filter(product => options.some(option => option.products.includes(product.key)));
@@ -145,7 +149,8 @@ export default function KeepsakesEventShop({ products, onProducts }) {
       </select></label>}
     </div>
     <div className="shop-products">
-      {available.map(item => <ProductOptions key={source + ':' + item.key} product={item}
+      {available.map(item => <ProductOptions key={source + ':' + reference?.id + ':' + item.key} product={item}
+        preferredOrientation={preferredOrientation}
         options={options.filter(option => option.products.includes(item.key))}
         retailImage={retailImage} start={start}/>)}
     </div>
