@@ -70,7 +70,7 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
     </div>
   </article>;
 }
-export default function KeepsakesEventShop({ products, onProducts }) {
+export default function KeepsakesEventShop({ products, children, enabled = true }) {
   const { collection, retail, retailImage, selected } = useKeepsakesPhotos();
   const [catalogue, setCatalogue] = useState(null);
   const [chosen, setChosen] = useState(null);
@@ -82,14 +82,14 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   useEffect(() => { if (chosen) configuration.current?.focus(); }, [chosen]);
 
   useEffect(() => {
-    if (!collection) return;
+    if (!collection || !enabled) return;
     let active = true;
     retail('event-layouts').then(result => { if(active) setCatalogue({ collection, options: result.options }); })
       .catch(() => { if(active) setCatalogue({ collection, options: [] }); });
     return () => { active = false; };
-  }, [collection, retail]);
+  }, [collection, retail, enabled]);
 
-  const catalogOptions = catalogue?.collection === collection ? catalogue.options : [];
+  const catalogOptions = enabled && catalogue?.collection === collection ? catalogue.options : [];
   const eligible = new Set(catalogOptions.flatMap(option => option.photoIds));
   const assets = collection?.assets || [];
   const sourceGroups = new Map();
@@ -109,8 +109,6 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   const options = catalogOptions.map(option => ({...option, photoIds:option.photoIds.filter(id => sourceIds.has(id))}))
     .filter(option => option.photoIds.length > 0 && option.count <= option.photoIds.length);
   const available = products.filter(product => options.some(option => option.products.includes(product.key)));
-  const productKeys = available.map(item => item.key).join(',');
-  useEffect(() => { onProducts(productKeys); }, [onProducts, productKeys]);
   const product = available.find(item => item.key === chosen?.productKey);
   const option = options.find(item => item.id === chosen?.layoutId && item.products.includes(product?.key));
   const selections = option ? photoIds.filter(id => option.photoIds.includes(id)) : [];
@@ -132,28 +130,22 @@ export default function KeepsakesEventShop({ products, onProducts }) {
     setChosen(null);
   }
 
-  if (!available.length) return null;
   const items = cart.filter(item => item.collection === collection);
 
-  return <section className="shop-section event-keepsakes">
-    <div className="event-keepsake-heading">
-      <h2>Take the moment home</h2>
-      <p>Your event’s designs, personalized with the photos from your booth session.</p>
-      {sourceGroups.size > 1 && <label>Photo session <select value={source} onChange={event => {
+  return <>
+    {sourceGroups.size > 1 && <div className="shop-section event-keepsake-heading"><label>Photo session <select value={source} onChange={event => {
         setSourceChoice({collection,key:event.target.value});
         setChosen(null);
       }}>
         {[...sourceGroups.entries()].map(([key,ids],index) => <option key={key} value={key}>
           Session {index+1} · {ids.length} photo{ids.length===1?'':'s'}
         </option>)}
-      </select></label>}
-    </div>
-    <div className="shop-products">
-      {available.map(item => <ProductOptions key={source + ':' + reference?.id + ':' + item.key} product={item}
-        preferredOrientation={preferredOrientation}
-        options={options.filter(option => option.products.includes(item.key))}
-        retailImage={retailImage} start={start}/>)}
-    </div>
+      </select></label></div>}
+    {children(item => {
+      const matching = options.filter(option => option.products.includes(item.key));
+      return matching.length ? <ProductOptions key={source + ':' + reference?.id + ':' + item.key} product={item}
+        preferredOrientation={preferredOrientation} options={matching} retailImage={retailImage} start={start}/> : null;
+    })}
     {product && option && <section ref={configuration} tabIndex={-1} className="event-keepsake-config" aria-label="Personalize your keepsake">
       <h3>{product.title} · {label(option)}</h3>
       {!option.count ? <p>This finished design is available to preview.</p> :
@@ -192,5 +184,5 @@ export default function KeepsakesEventShop({ products, onProducts }) {
       }}>Simulate checkout</button>}
       {checkout && <p role="status">Simulated order complete. No payment collected.</p>}
     </section>}
-  </section>;
+  </>;
 }
