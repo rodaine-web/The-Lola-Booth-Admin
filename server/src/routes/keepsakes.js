@@ -1,3 +1,4 @@
+import * as eventPreview from '../services/keepsakes-event-preview.js';
 import {pipeline} from 'node:stream/promises';
 import {artworkMedia} from '../services/gallery-postcard-artwork-service.js';
 import {standardPostcardBack} from '../services/keepsakes-postcard-template.js';
@@ -62,6 +63,17 @@ keepsakesPublicRouter.post('/photos/redeem',photoLookupLimit,wrap(r=>photoAccess
 keepsakesPublicRouter.post('/photos/link',photoLookupLimit,wrap(r=>photoAccess.directPhotoAccess(z.enum(['photo','p','a']).parse(r.body.type),z.string().max(100).parse(r.body.token))));
 keepsakesPublicRouter.post('/photos/handoff',wrap(r=>{const input=z.object({selected:z.array(id).min(1).max(1000),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.createPhotoHandoff(photoBearer(r),input.selected,input.target);}));
 keepsakesPublicRouter.post('/photos/handoff/redeem',photoLookupLimit,wrap(r=>{const input=z.object({code:z.string().max(100),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.redeemPhotoHandoff(input.code,input.target);}));
+keepsakesPublicRouter.get('/photos/commerce/event-layouts',wrap(r=>eventPreview.eventLayoutOptions(photoBearer(r))));
+keepsakesPublicRouter.post('/photos/commerce/event-layouts/:revision/preview',asyncHandler(async(req,res)=>{
+ const {photoIds}=z.object({photoIds:z.array(id).min(1).max(4)}).strict().parse(req.body);
+ res.type('image/png').send(await eventPreview.eventLayoutPreview(photoBearer(req),id.parse(req.params.revision),photoIds));
+}));
+keepsakesPublicRouter.get('/photos/commerce/event-layouts/:revision/postcard-back',asyncHandler(async(req,res)=>{
+ const back=await eventPreview.eventPostcardBack(photoBearer(req),id.parse(req.params.revision));
+ res.type(back.mime);
+ if(back.stream)await pipeline(back.stream,res);
+ else res.send(back.bytes);
+}));
 keepsakesPublicRouter.post('/photos/commerce/postcard-preview',asyncHandler(async(req,res)=>{
  await photoAccess.sessionAssets(photoBearer(req));
  const input=z.object({message:z.string().max(600).default(''),messageFont:z.enum(POSTCARD_FONTS.map(f=>f.id)).default('serif'),messageColor:z.enum(POSTCARD_COLORS.map(c=>c.value)).default('#26221d'),postcardArtworkColor:z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#111111')}).strict().parse(req.body);

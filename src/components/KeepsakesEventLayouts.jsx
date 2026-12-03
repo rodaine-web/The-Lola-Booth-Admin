@@ -234,12 +234,9 @@ function LayoutOption({ name, accessibleName, path, layout, onSaved, shared = fa
 }
 
 function SharedProductPreview({ artwork, postcardBackPath }) {
-  const [product, setProduct] = useState(sharedPrintPreviewProducts[0]);
   const [back, setBack] = useState(null);
   const [backError, setBackError] = useState('');
-  const postcard = product === 'postcard';
   useEffect(() => {
-    if (!postcard) return;
     let active = true;
     let url;
     api.blob(postcardBackPath).then(blob => {
@@ -251,7 +248,7 @@ function SharedProductPreview({ artwork, postcardBackPath }) {
       active = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [postcard, postcardBackPath]);
+  }, [postcardBackPath]);
 
   const appearance = {
     'framed-photo': { border: '10px solid #483327', padding: 8 },
@@ -262,23 +259,16 @@ function SharedProductPreview({ artwork, postcardBackPath }) {
   };
   const imageStyle = { display: 'block', maxWidth: '100%', maxHeight: 240, objectFit: 'contain' };
   return <div>
-    <label>Preview product <select value={product} onChange={event => {
-      setBack(null);
-      setBackError('');
-      setProduct(event.target.value);
-    }}>
-      {sharedPrintPreviewProducts.map(key => <option value={key} key={key}>{layoutProducts[key]}</option>)}
-    </select></label>
     <div style={{ display: 'flex', gap: 16, alignItems: 'start', flexWrap: 'wrap' }}>
-      <figure style={{ margin: '12px 0' }}>
+      {sharedPrintPreviewProducts.map(product => <figure key={product} style={{ margin: '12px 0' }}>
         <img src={artwork} alt={`${layoutProducts[product]} front layout`} style={{ ...imageStyle, ...appearance[product] }}/>
-        <figcaption>{postcard ? 'Postcard front' : layoutProducts[product]}</figcaption>
-      </figure>
-      {postcard && <figure style={{ margin: '12px 0' }}>
+        <figcaption>{product === 'postcard' ? 'Postcard front' : layoutProducts[product]}</figcaption>
+      </figure>)}
+      <figure style={{ margin: '12px 0' }}>
         {back ? <img src={back} alt="Configured postcard back" style={imageStyle}/>
           : <p role={backError ? 'alert' : 'status'}>{backError || 'Loading postcard back…'}</p>}
         <figcaption>Postcard back</figcaption>
-      </figure>}
+      </figure>
     </div>
   </div>;
 }
