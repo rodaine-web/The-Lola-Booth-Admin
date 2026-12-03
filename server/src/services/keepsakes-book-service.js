@@ -43,7 +43,8 @@ export async function bookPageArtwork(token,albumId,orientation){
      !owner.assets.some(asset=>asset.albumId===albumId&&(owner.audience==='CLIENT'||asset.merchandise_eligible))) throw denied();
  if (process.env.APP_ENV!=='staging') throw denied();
  const {rows:[layout]}=await query(`SELECT artwork FROM keepsakes_event_layouts
-   WHERE album_id=$1 AND variant=$2 AND approved_at IS NOT NULL`,[albumId,`shared-print:${orientation}`]);
+   WHERE album_id=$1 AND (variant=$2 OR left(variant,length($2)+1)=$2||'~') AND approved_at IS NOT NULL
+   ORDER BY approved_at DESC LIMIT 1`,[albumId,`shared-print:${orientation}`]);
  return layout?.artwork;
 }
 export async function bookAdmin(user){assertKeepsakesManager(user);return {variants:(await query('SELECT * FROM keepsakes_book_variants ORDER BY retail_cents,id')).rows,drafts:(await query('SELECT d.id,d.audience,d.status,d.books,d.revision,d.approved_revision,d.approved_at,d.production_status,d.price_snapshot,d.updated_at,v.label FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id ORDER BY d.updated_at DESC LIMIT 300')).rows,credentials:{whcc:Boolean(process.env.WHCC_TEST_API_KEY),gelato:Boolean(process.env.GELATO_API_KEY)},supplierSafety:{whcc:'TEST_HOST_ONLY',gelato:'CATALOGUE_ONLY_ACCOUNT_UNCONFIRMED',orderSubmissionEnabled:false},workflow:'WHCC requires its hosted Album Editor. Supplier-validated configuration and final proof are required before checkout.'};}

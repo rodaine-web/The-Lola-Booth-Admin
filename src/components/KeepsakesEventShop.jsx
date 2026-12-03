@@ -79,9 +79,9 @@ export default function KeepsakesEventShop({ products }) {
         <img className="event-keepsake-photo" src={keepsakesExample(item.key) || item.image} alt={item.title}/>
         <div className="event-keepsake-body">
           <h3>{item.title}</h3>
-          {options.filter(variant => variant.products.includes(item.key)).map(variant =>
+          {options.filter(variant => variant.products.includes(item.key)).map((variant,index) =>
             <button className="event-keepsake-option" type="button" key={variant.id} onClick={() => start(item.key, variant)}>
-              {variant.event ? `${variant.event} · ` : ''}{label(variant)}
+              {variant.event ? `${variant.event} · ` : ''}{label(variant)} · Design {index+1}
             </button>)}
         </div>
       </article>)}

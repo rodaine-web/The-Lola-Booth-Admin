@@ -119,12 +119,13 @@ function eventLayoutAlbum(req) {
 function eventLayoutParams(req) {
  const albumId=eventLayoutAlbum(req);
  const variant=req.params.variant;
- const [product,orientation,count,extra]=variant.split(':');
+ const [base,fingerprint,extraFingerprint]=variant.split('~');
+ const [product,orientation,count,extra]=base.split(':');
  const shared=product===sharedPrintLayoutProduct;
- if ((!shared && !Object.hasOwn(layoutProducts,product)) || (shared && !orientation) || extra!==undefined ||
+ if (extraFingerprint!==undefined || (fingerprint!==undefined && !/^[0-9a-f]{32}$/.test(fingerprint)) || (!shared && !Object.hasOwn(layoutProducts,product)) || (shared && !orientation) || extra!==undefined ||
      (orientation!==undefined && !layoutOrientations.includes(orientation)) ||
      (count!==undefined && ((!shared && !multiPhotoLayoutProducts.includes(product)) || (!/^[234]$/.test(count) && !(shared && count==='display'))))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
- return {albumId,variant,orientation};
+ return {albumId,variant,orientation,count};
 }
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
  const {rows:layouts}=await query('SELECT variant, revision, approved_at FROM keepsakes_event_layouts WHERE album_id=$1',[eventLayoutAlbum(req)]);
@@ -146,14 +147,14 @@ keepsakesAdminRouter.get(layoutPath+'/artwork',layoutWrite,asyncHandler(async(re
  res.type('image/png').send(layout.artwork);
 }));
 keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
- const {albumId,variant,orientation}=eventLayoutParams(req);
- const {png,revision}=z.object({png:z.string().max(8_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),revision:id.nullable()}).strict().parse(req.body);
+ const {albumId,variant,orientation,count}=eventLayoutParams(req);
+ const {png,revision}=z.object({png:z.string().max(12_000_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),revision:id.nullable()}).strict().parse(req.body);
  const bytes=Buffer.from(png,'base64');
  let artwork;
  try {
   const input=sharp(bytes,{limitInputPixels:16_000_000});
   const metadata=await input.metadata();
-  if (metadata.format!=='png' || (!metadata.hasAlpha && !variant.endsWith(':display'))) throw new Error();
+  if (metadata.format!=='png' || (!metadata.hasAlpha && count!=='display')) throw new Error();
   const actual=metadata.width===metadata.height ? 'square' : metadata.width>metadata.height ? 'landscape' : 'portrait';
   if (actual !== (orientation ?? 'square')) {
    throw new AppError(`Upload a ${orientation ?? 'square'} PNG for this option.`,400,'INVALID_LAYOUT_ORIENTATION');
