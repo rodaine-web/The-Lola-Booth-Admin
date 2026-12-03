@@ -1,3 +1,4 @@
+import * as eventFulfillment from '../services/keepsakes-event-fulfillment.js';
 import {eventTestOrders,saveEventTestOrder} from '../services/keepsakes-event-test-orders.js';
 import * as eventSamples from '../services/keepsakes-event-samples.js';
 import * as eventPreview from '../services/keepsakes-event-preview.js';
@@ -272,6 +273,17 @@ keepsakesAdminRouter.post('/editing/:id/:deliverable',requirePermission('write:o
 keepsakesAdminRouter.get('/books',wrap(r=>books.bookAdmin(r.user)));
 keepsakesAdminRouter.get('/catalogue',wrap(()=>keepsakesCoreCatalogue({admin:true})));
 keepsakesAdminRouter.get('/',wrap(r=>admin.keepsakesDashboard(r.user)));
+const eventProductionIndex=z.coerce.number().int().min(0).max(29);
+const eventProductionPath='/orders/:id/event-fulfillment';
+keepsakesAdminRouter.post(eventProductionPath+'/front/:index',layoutWrite,wrap(r=>eventFulfillment.saveEventFront(id.parse(r.params.id),eventProductionIndex.parse(r.params.index),r.body,r.user)));
+keepsakesAdminRouter.get(eventProductionPath+'/front/:index',layoutWrite,asyncHandler(async(req,res)=>{
+ res.type('image/png').send(await eventFulfillment.getEventFront(id.parse(req.params.id),eventProductionIndex.parse(req.params.index),req.user));
+}));
+keepsakesAdminRouter.get(eventProductionPath+'/capture/:index/:position',layoutWrite,asyncHandler(async(req,res)=>{
+ const capture=await eventFulfillment.eventCapture(id.parse(req.params.id),eventProductionIndex.parse(req.params.index),z.coerce.number().int().min(0).max(3).parse(req.params.position),req.user);
+ res.type(capture.mime).attachment(`capture-${Number(req.params.position)+1}`).send(capture.bytes);
+}));
+keepsakesAdminRouter.post(eventProductionPath+'/release',layoutWrite,wrap(r=>eventFulfillment.releaseEventOrder(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.post('/orders/:id/progress',requirePermission('write:operations'),wrap(r=>production.progressOrderProduction(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.post('/orders/:id/items/:jobId/retry',requirePermission('write:operations'),wrap(r=>admin.retryKeepsakesItem(id.parse(r.params.id),id.parse(r.params.jobId),r.user)));
 keepsakesAdminRouter.get('/fulfillments/:id/artwork/:index',asyncHandler(async(req,res)=>res.type('image/png').attachment('Lola-print-artwork.png').send(await production.fulfillmentArtwork(id.parse(req.params.id),z.coerce.number().int().min(0).max(30).parse(req.params.index),req.user))));

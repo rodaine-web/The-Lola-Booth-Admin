@@ -169,7 +169,11 @@ export async function quoteKeepsakes(type,token,input){
   let backArtworkId,backArtworkChecksum;
   if(item.eventDesign&&product.provider==='LOB'){
    const {postcardSampleBack}=await import('./keepsakes-event-samples.js');
-   for(const recipient of item.recipients)await postcardSampleBack(token,item.eventDesign.id,{message:recipient.message,messageFont:recipient.messageFont,messageColor:recipient.messageColor,postcardArtworkColor:item.postcardArtworkColor},item.eventDesign.revision);
+   item.eventPostcardBackChecksums=[];
+   for(const recipient of item.recipients){
+    const bytes=await postcardSampleBack(token,item.eventDesign.id,{message:recipient.message,messageFont:recipient.messageFont,messageColor:recipient.messageColor,postcardArtworkColor:item.postcardArtworkColor},item.eventDesign.revision);
+    item.eventPostcardBackChecksums.push(keepsakesHash(bytes));
+   }
   }else if(product.provider==='LOB'){
    let bytes;
    if(variant.backTemplate===STANDARD_POSTCARD_TEMPLATE){bytes=await standardPostcardBack();backArtworkChecksum=STANDARD_POSTCARD_SHA256;}

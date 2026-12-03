@@ -27,6 +27,9 @@ export async function postcardRecord(id){
 }
 async function saveArt(bytes){const storage=galleryStorage(),key=await storage.put(bytes,'image/png');return {storage_key:key,storage_provider:storage.provider,checksum:hash(bytes),size_bytes:bytes.length,mime_type:'image/png',width:1875,height:1275,density:300};}
 async function originalBack(record){const {order,item,job}=record;let source;
+ if(item.eventDesign&&item.eventPostcardBacks?.[job.recipient_index]){
+  return verifiedGalleryBytes(item.eventPostcardBacks[job.recipient_index],async()=>{},{maxBytes:20*1024*1024});
+ }
  if(item.variant.backTemplate===STANDARD_POSTCARD_TEMPLATE){if(item.backArtworkChecksum!==STANDARD_POSTCARD_SHA256)fail('The purchased postcard template changed.');source=await standardPostcardBack();}
  else {const back=(await query("SELECT * FROM gallery_postcard_back_artworks WHERE id=$1 AND album_id=$2 AND status='APPROVED'",[item.backArtworkId,order.album_id])).rows[0];if(!back||back.sha256!==item.backArtworkChecksum)fail('The purchased postcard back needs template review.');const storage=galleryStorage();if(storage.provider!==back.storage_provider)fail('Postcard storage is unavailable.');const chunks=[];let size=0;for await(const chunk of await storage.get(back.storage_key)){size+=chunk.length;if(size>18*1024*1024)fail('The postcard back is too large.');chunks.push(chunk);}source=Buffer.concat(chunks);if(hash(source)!==back.sha256)fail('The approved postcard back could not be verified.');}
  const r=item.recipients[job.recipient_index];return renderKeepsakesPostcardBack({bytes:source,backTemplate:item.variant.backTemplate,postcardArtworkColor:item.postcardArtworkColor,message:r.message,messageFont:r.messageFont,messageColor:r.messageColor,messageZone:item.variant.messageZone});

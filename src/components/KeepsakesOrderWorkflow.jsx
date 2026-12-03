@@ -18,6 +18,50 @@ function Artwork({job}){
  useEffect(()=>{let active=true,objectUrl;if(job.artwork?.length)api.blob(`${base}/fulfillments/${job.id}/artwork/0`).then(blob=>{objectUrl=URL.createObjectURL(blob);if(active)setUrl(objectUrl);else URL.revokeObjectURL(objectUrl);}).catch(()=>{if(active)setError('Preview unavailable. Download the print file to review it.');});return()=>{active=false;if(objectUrl)URL.revokeObjectURL(objectUrl);};},[job.id,job.artwork?.length]);
  return <div className="kw-artwork">{url?<img src={url} alt={`${job.item.product.title} print artwork`}/>:<span>{error||'Preparing print preview…'}</span>}</div>;
 }
+function EventArtworkReview({id,data,writable,busy,act}){
+ const [confirmed,setConfirmed]=useState(false);
+ const [files,setFiles]=useState({});
+ const path=`${base}/orders/${id}/event-fulfillment`;
+ const items=data.order.snapshot.items;
+ const fronts=data.eventFronts||[];
+ const revisions=items.map((_,index)=>fronts.find(front=>front.item_index===index)?.revision);
+ function upload(index){
+  const file=files[index];
+  setConfirmed(false);
+  act(async()=>{
+   if(file.size>9_000_000)throw new Error('Choose a print file under 9 MB.');
+   const image=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+    reader.onerror=()=>reject(new Error('The print file could not be read.'));
+    reader.readAsDataURL(file);
+   });
+   await api.post(`${path}/front/${index}`,{image});
+   setFiles(current=>({...current,[index]:null}));
+  },'Print front saved.');
+ }
+ return <section className="kw-step-panel">
+  <h2>Prepare event keepsake artwork</h2>
+  <p>Download the ordered captures and upload the finished print front for each item. Postcards enter the existing Lob test proof queue for separate approval.</p>
+  {items.map((item,index)=><article key={index} className="kw-package">
+   <h3>{item.product.title} · {item.eventDesign.orientation} · {item.assets.length} photo(s)</h3>
+   <p>{item.eventDesign.label||item.eventDesign.id}</p>
+   <ol>{item.assets.map((capture,position)=><li key={capture.id}>
+    <button type="button" disabled={!writable||busy} onClick={()=>act(()=>api.download(`${path}/capture/${index}/${position}`,`capture-${position+1}.jpg`),'Capture downloaded.')}>
+     Download capture {position+1}{capture.label?` · ${capture.label}`:''}
+    </button>
+   </li>)}</ol>
+   <label>Print-ready front<input key={revisions[index]||'empty'} type="file" accept="image/png,image/jpeg" disabled={!writable||busy}
+    onChange={event=>setFiles(current=>({...current,[index]:event.target.files[0]}))}/></label>
+   <button type="button" disabled={!writable||busy||!files[index]} onClick={()=>upload(index)}>Save print front</button>
+   {revisions[index]&&<button type="button" disabled={!writable||busy} onClick={()=>act(()=>api.download(`${path}/front/${index}`,`print-front-${index+1}.png`),'Print front downloaded.')}>Download saved front for review</button>}
+  </article>)}
+  <label className="kw-confirm"><input type="checkbox" checked={confirmed} disabled={!writable||busy||revisions.some(revision=>!revision)}
+   onChange={event=>setConfirmed(event.target.checked)}/>I reviewed every print front against the selected design and ordered captures.</label>
+  <button type="button" className="ka-primary" disabled={!writable||busy||!confirmed||revisions.some(revision=>!revision)}
+   onClick={()=>act(()=>api.post(`${path}/release`,{confirmed:true,revisions}),'Staging order released to fulfillment.')}>Release to staging fulfillment</button>
+ </section>;
+}
 export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialLane='ALL',onBack,onChange}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[checked,setChecked]=useState(false),[labelApproval,setLabelApproval]=useState({}),[manual,setManual]=useState({});
  const [lane,setLane]=useState(['DIGITAL','IN_HOUSE','INTEGRATION'].includes(initialLane)?initialLane:'IN_HOUSE');
@@ -29,9 +73,10 @@ export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialL
  useEffect(()=>{if(busy)return;const timer=setInterval(()=>{if(document.visibilityState==='visible')load().catch(()=>{});},15000);return()=>clearInterval(timer);},[id,busy]);
  const jobs=(data?.fulfillments||[]).map(j=>{const item=data?.order.snapshot?.items?.[j.item_index]||j.item;return {...j,item:item?{...item,units:remainingItemUnits(item)}:item};}).filter(j=>j.status!=='CANCELLED'),inHouse=jobs.filter(j=>j.provider==='IN_HOUSE'),stage=keepsakesOrderStage(data?.order,inHouse),packages=data?.packages||[];
  useEffect(()=>{setChecked(false);},[stage.key,id,lane]);
- useEffect(()=>{if(data&&initialLane==='REVIEW'&&jobs.some(j=>j.status==='REQUIRES_REVIEW')){setLane(orderLane(jobs.find(j=>j.status==='REQUIRES_REVIEW').provider));return;}if(data&&!jobs.some(j=>orderLane(j.provider)===lane))setLane(jobs.some(j=>orderLane(j.provider)==='DIGITAL')?'DIGITAL':jobs.some(j=>orderLane(j.provider)==='IN_HOUSE')?'IN_HOUSE':'INTEGRATION');},[data?.order.id]);
+ useEffect(()=>{if(data&&initialLane==='REVIEW'&&jobs.some(j=>j.status==='REQUIRES_REVIEW')){setLane(orderLane(jobs.find(j=>j.status==='REQUIRES_REVIEW').provider));return;}if(data&&!jobs.some(j=>orderLane(j.provider)===lane))setLane(jobs.some(j=>orderLane(j.provider)==='DIGITAL')?'DIGITAL':jobs.some(j=>orderLane(j.provider)==='IN_HOUSE')?'IN_HOUSE':'INTEGRATION');},[data?.order.id,jobs.length]);
  async function act(work,message){setBusy(true);setError('');setNotice('');try{await work();await load();setChecked(false);setLabelApproval({});setNotice(message);onChange();heading.current?.focus();}catch(e){setError(e.message);}finally{setBusy(false);}}
  const progress=action=>act(()=>api.post(`${base}/orders/${id}/progress`,{action,confirmed:true,...(action==='SHIP'&&!packages.length?{tracking:inHouse.filter(j=>j.status==='FULFILLED').map(j=>({jobId:j.id,...manual[j.id]}))}:{})}),{CONFIRM:'Order confirmed. Your print files are ready for fulfillment.',FULFILL:'Order fulfilled. Create the shipping label below.',SHIP:'Order marked shipped. The customer’s shipping email is queued.'}[action]);
+ const artworkHold=data?.order.mode==='TEST'&&data?.order.status==='REQUIRES_REVIEW'&&data?.order.last_error==='Test payment confirmed. Event design order held for artwork review.'&&data.order.snapshot.items.every(item=>item.eventDesign);
  const canProcess=canFulfill&&!orderHasGlobalHold(data?.order,jobs);
  const allLabelsReady=packages.length>0&&packages.every(p=>p.label?.status==='READY');
  const confirmedPackages=packages.filter(p=>p.label?.status==='READY');
@@ -41,7 +86,8 @@ export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialL
   {data&&<><nav className="ko-filters" aria-label="Order processing sections">{[['DIGITAL','Digital orders'],['IN_HOUSE','Fulfilled in-house'],['INTEGRATION','Fulfilled by integration']].filter(([key])=>jobs.some(j=>orderLane(j.provider)===key)).map(([key,title])=><button key={key} aria-pressed={lane===key} className={lane===key?'active':''} onClick={()=>setLane(key)}>{title} · {jobs.filter(j=>orderLane(j.provider)===key&&j.status==='REQUIRES_REVIEW').length?'Needs review':jobs.some(j=>orderLane(j.provider)===key&&j.status==='AWAITING_ARTWORK_APPROVAL')?'Awaiting approval':jobs.filter(j=>orderLane(j.provider)===key&&j.status!=='COMPLETE'&&j.status!=='CANCELLED').length?'In progress':'Complete'}</button>)}</nav>{jobs.some(j=>j.status==='REQUIRES_REVIEW')&&<p className="kw-callout">An item needs review. Open its processing section below. Other sections can continue independently.</p>}</>}
   {lane==='IN_HOUSE'&&<ol className="kw-steps" aria-label="Order fulfillment steps">{steps.map((title,index)=><li key={title} className={stage.index>index||stage.key==='COMPLETE'?'done':stage.index===index?'current':''} aria-current={stage.index===index?'step':undefined}><span>{stage.index>index||stage.key==='COMPLETE'?<Check size={17}/>:index+1}</span><strong>{title}</strong></li>)}</ol>}
   {error&&<p role="alert" className="kw-error">{error}</p>}{notice&&<p role="status" className="ka-notice">{notice}</p>}
-  {data&&jobs.length===0&&<p className="kw-callout">No active items remain. Review the cancellation and refund history below.</p>}{!data?<p role="status">Opening your order…</p>:<div className="kw-layout"><div className="kw-main">
+  {artworkHold&&<EventArtworkReview key={id} id={id} data={data} writable={canFulfill} busy={busy} act={act}/>}
+  {data&&!artworkHold&&jobs.length===0&&<p className="kw-callout">No active items remain. Review the cancellation and refund history below.</p>}{!data?<p role="status">Opening your order…</p>:artworkHold?null:<div className="kw-layout"><div className="kw-main">
    <section className="kw-step-panel" aria-label="Current fulfillment step">{lane==='IN_HOUSE'&&<><p className="ka-eyebrow">{stage.index<3?`STEP ${stage.index+1} OF 3`:'ORDER PROGRESS'}</p><h2>{stage.title}</h2><p className="kw-intro">{stage.description}</p>
    {inHouse.length>0&&<div className="kw-items">{inHouse.map(job=><article className="kw-item" key={job.id}><Artwork job={job}/><div><h3>{job.item?.product.title||'Keepsake'}</h3><p>{job.item?.variant.label} {job.item?.variant.dimensions&&`· ${job.item.variant.dimensions}`}</p><p><strong>Quantity {job.item?.units}</strong></p>{job.artwork?.length>0&&<button className="kw-download" onClick={()=>api.download(`${base}/production/${job.id}/artwork`,'Lola-print-artwork.png').catch(e=>setError(e.message))}><Download size={15}/>Download print file</button>}</div></article>)}</div>}
    {stage.key==='REVIEW'&&<div className="kw-callout" role="alert"><h3>Resolve the fulfillment issue</h3>{inHouse.filter(j=>j.last_error).map(j=><p key={j.id}><strong>{j.item?.product.title||'Keepsake'}:</strong> {j.last_error==='KEEPSAKES_STOCK_REVIEW'?'Stock or production availability changed. Update the product inventory, then retry this item.':j.last_error==='KEEPSAKES_LOB_ARTWORK_SIZE'?'The postcard print files exceeded the upload limit. Retry to prepare optimized print files; the photo dimensions and artwork stay unchanged.':j.last_error}</p>)}<p>Your saved artwork remains available above. After the failed item is recovered, confirmation and shipping steps will appear here.</p>{canProcess&&inHouse.some(j=>['FAILED','REQUIRES_REVIEW'].includes(j.status))&&<button className="ka-primary" disabled={busy} onClick={()=>act(()=>Promise.all(inHouse.filter(j=>['FAILED','REQUIRES_REVIEW'].includes(j.status)).map(j=>api.post(`${base}/orders/${id}/items/${j.id}/retry`,{}))),'Failed items queued for recovery. This page updates automatically.')}>Retry failed items</button>}</div>}
