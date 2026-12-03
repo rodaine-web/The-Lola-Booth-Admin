@@ -18,3 +18,5 @@ export const reusableLayoutProducts = ['framed-photo', 'jacketed-print', 'acryli
 export const multiPhotoLayoutProducts = [...reusableLayoutProducts, 'photo-book', 'album'];
 
 export const sharedPrintLayoutProduct = 'shared-print';
+
+export const sharedPrintPreviewProducts = [...reusableLayoutProducts, 'postcard'];
