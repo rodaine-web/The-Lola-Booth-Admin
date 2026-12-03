@@ -36,6 +36,7 @@ export async function keepsakesSupplierArtwork(token){
 }
 async function savedArtwork(f,item){
  if(f.artwork.length)return f.artwork;
+ if(item.eventDesign)throw fail('Upload the approved event print file before fulfillment.');
  const selected=item.assets[0],media=(await query('SELECT * FROM gallery_media WHERE id=$1 AND checksum=$2',[selected.mediaId,selected.checksum])).rows[0];
  if(!media)throw fail('The purchased photo source changed.');
  const bytes=await verifiedGalleryBytes(media),rendered=variableInsertProduct(item.product,item.variant)?await renderVariableInsertArtwork({bytes,key:item.product.key,customization:item.customization,ratio:previewTemplateFor(item.product.key,{variant:item.variant})?.physicalAspectRatio}):await renderKeepsakesArtwork({bytes,spec:item.variant.printSpec,allowUpscale:item.printReviewPolicy?.allowUpscale===true,customization:{...item.customization,positionX:item.customization.x,positionY:item.customization.y}});
@@ -93,7 +94,7 @@ async function fulfillProdigi(f,order,item,contact){
 async function fulfillLob(f,order,item){
  const {sendKeepsakesLob,reconcileKeepsakesLob,renderKeepsakesPostcardBack}=await import('./keepsakes-lob.js');
  if(f.provider_order_id){
-  const status=await reconcileKeepsakesLob(f.provider_order_id);
+  const status=await reconcileKeepsakesLob(f.provider_order_id,fetch,process.env,{liveEvent:order.mode==='LIVE'&&Boolean(item.eventDesign)});
   const events=status.tracking_events||[],failed=Boolean(status.failure_code)||['failed','rejected','deleted'].includes(status.status),delivered=events.some(e=>e.name==='Delivered'||e.type==='postcard.delivered');
   await query("UPDATE keepsakes_fulfillments SET status=$3,tracking=$2,lease_until=NULL,next_attempt_at=now()+interval '1 day',last_error=$4,updated_at=now() WHERE id=$1",[f.id,JSON.stringify([{providerStatus:status.status,expectedDelivery:status.expected_delivery_date,mailingDate:status.send_date,events}]),failed?'REQUIRES_REVIEW':delivered?'COMPLETE':'SUBMITTED',failed?'Lob reported a postcard failure.':null]);return;
  }
@@ -104,7 +105,7 @@ async function fulfillLob(f,order,item){
  if(proof.dispatch_started_at&&Date.now()-new Date(proof.dispatch_started_at).getTime()>23*3600000)throw fail('Lob idempotency window expired. Reconcile the original request before retry.');
  const front=await verifiedGalleryBytes(proof.front),back=await verifiedGalleryBytes(proof.back);
  await query("UPDATE keepsakes_postcard_proofs SET dispatch_started_at=COALESCE(dispatch_started_at,now()),dispatch_state='SENDING' WHERE fulfillment_id=$1",[f.id]);
- try{const result=await sendKeepsakesLob({idempotencyKey:`keepsakes:${f.id}${proof.revision===1?'':':r'+proof.revision}`,front,back,to:record.item.recipients[f.recipient_index],from:record.item.returnAddress,prepared:true});
+ try{const result=await sendKeepsakesLob({idempotencyKey:`keepsakes:${f.id}${proof.revision===1?'':':r'+proof.revision}`,front,back,to:record.item.recipients[f.recipient_index],from:record.item.returnAddress,prepared:true,liveEvent:order.mode==='LIVE'&&Boolean(item.eventDesign)});
  await query("UPDATE keepsakes_fulfillments SET provider_order_id=$2,status='SUBMITTED',lease_until=NULL,submitted_at=now(),tracking=$3,next_attempt_at=now()+interval '15 minutes',updated_at=now() WHERE id=$1",[f.id,result.id,JSON.stringify([{providerStatus:result.status,expectedDelivery:result.expected_delivery_date,mailingDate:result.send_date}])]);
  await query("UPDATE keepsakes_postcard_proofs SET dispatch_state='SENT',submitted_at=now(),submitted_fingerprint=$2 WHERE fulfillment_id=$1",[f.id,fingerprint]);
  }catch(error){await query("UPDATE keepsakes_postcard_proofs SET dispatch_state=$2 WHERE fulfillment_id=$1",[f.id,error.details?.outcomeUnknown?'UNKNOWN':'REJECTED']);throw error;}

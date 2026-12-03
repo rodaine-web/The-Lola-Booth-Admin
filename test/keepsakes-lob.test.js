@@ -176,3 +176,19 @@ test('every postcard design region uses the selected color while white postal ar
  }
  await assert.rejects(themeStandardPostcard(bytes,'#ffffff'),{code:'KEEPSAKES_TEMPLATE_COLOR_CONTRAST'});
 });
+
+test('live event postcards require both rollout flags and an explicitly scoped request',async()=>{
+ const live={APP_ENV:'production',KEEPSAKES_LIVE_ENABLED:'true',KEEPSAKES_EVENT_LIVE_ENABLED:'true',KEEPSAKES_EVENT_LOB_LIVE_ENABLED:'true',LOB_LIVE_API_KEY:'live_synthetic'};
+ const noRequest=()=>assert.fail('Unapproved live request reached Lob');
+ await assert.rejects(sendKeepsakesLob({},noRequest,live),{code:'KEEPSAKES_LOB_SANDBOX_REQUIRED'});
+ await assert.rejects(sendKeepsakesLob({liveEvent:true},noRequest,{...live,KEEPSAKES_EVENT_LOB_LIVE_ENABLED:'false'}),{code:'KEEPSAKES_LOB_SANDBOX_REQUIRED'});
+ await assert.rejects(sendKeepsakesLob({liveEvent:true},noRequest,{...live,LOB_LIVE_API_KEY:'test_synthetic'}),{code:'KEEPSAKES_LOB_SANDBOX_REQUIRED'});
+ const request=async(url,options)=>{
+  assert.equal(options.headers.Authorization,'Basic '+Buffer.from('live_synthetic:').toString('base64'));
+  assert.match(url,/api\.lob\.com\/v1\/postcards/);
+  return {ok:true,json:async()=>({id:'psc_syntheticLive',status:'processed'})};
+ };
+ const result=await sendKeepsakesLob({liveEvent:true,idempotencyKey:'keepsakes:simulated-live',front:await image(1875,1275),back:await back(),to:address,from:address},request,live);
+ assert.equal(result.id,'psc_syntheticLive');
+ assert.equal((await reconcileKeepsakesLob(result.id,request,live,{liveEvent:true})).status,'processed');
+});
