@@ -144,6 +144,9 @@ function eventSampleAlbum(req){
  if(eventKeepsakesEnabled()||(process.env.APP_ENV==='production'&&keepsakesEnabled()))return id.parse(req.params.id);
  return eventLayoutAlbum(req);
 }
+const eventStorePath='/albums/:id/event-store';
+keepsakesAdminRouter.get(eventStorePath,layoutWrite,wrap(r=>eventSamples.galleryStoreStatus(eventSampleAlbum(r))));
+keepsakesAdminRouter.put(eventStorePath,layoutWrite,wrap(r=>eventSamples.setGalleryStoreLive(eventSampleAlbum(r),r.body,r.user)));
 const samplePath='/albums/:id/event-samples';
 keepsakesAdminRouter.get('/albums/:id/event-test-orders',layoutWrite,wrap(r=>eventTestOrders(eventLayoutAlbum(r))));
 keepsakesAdminRouter.get(samplePath,layoutWrite,wrap(r=>eventSamples.adminSamples(eventSampleAlbum(r))));

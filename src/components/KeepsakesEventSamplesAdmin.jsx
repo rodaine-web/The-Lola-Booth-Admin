@@ -107,6 +107,31 @@ function EventTestOrders({base}){
   </article>)}
  </section>;
 }
+function GalleryStoreLaunch({base}){
+ const path=`${base}/event-store`;
+ const [status,setStatus]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{
+  let active=true;
+  api.get(path).then(data=>{if(active)setStatus(data);}).catch(e=>{if(active)setError(e.message);});
+  return()=>{active=false;};
+ },[path]);
+ async function change(){
+  setBusy(true);setError('');
+  try{setStatus(await api.put(path,{live:!status.live}));}
+  catch(e){setError(e.message);}
+  finally{setBusy(false);}
+ }
+ return <section className="panel">
+  <h3>Gallery storefront</h3>
+  {status&&<p>{status.live?'Live for this gallery.':'This gallery has not launched.'}</p>}
+  {status&&!status.ready&&!status.live&&<p>Production checkout is still being configured.</p>}
+  {status&&<button type="button" disabled={busy||(!status.live&&!status.ready)} onClick={change}>
+   {status.live?'Pause this gallery storefront':'Launch this gallery storefront'}
+  </button>}
+  {error&&<p role="alert">{error}</p>}
+ </section>;
+}
+
 export default function KeepsakesEventSamplesAdmin({base,showTestOrders=true}){
  const path=`${base}/event-samples`;
  const [samples,setSamples]=useState(null);
@@ -120,6 +145,7 @@ export default function KeepsakesEventSamplesAdmin({base,showTestOrders=true}){
  const removed=id=>setSamples(rows=>rows.filter(row=>row.id!==id));
  return <section>
   <h2>Keepsakes Product Samples</h2>
+  {!showTestOrders&&<GalleryStoreLaunch base={base}/>}
   <p>Upload the finished product images customers should see. Filenames like <code>frame-landscape-3.jpg</code> suggest an orientation and photo count. Review the labels and enable each sample to show it in the shop.</p>
   {error&&<p role="alert">{error}</p>}
   {!samples&&!error&&<p role="status">Loading product samples…</p>}

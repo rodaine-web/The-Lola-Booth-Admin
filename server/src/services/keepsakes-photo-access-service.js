@@ -140,7 +140,7 @@ export async function photoCollection(sessionToken){
  // A contact hint belongs to this bearer session only. It is never an identity grant.
  const contactEmail=emails.size===1?[...emails][0]:null;
  const {rows:eventAlbums}=eventKeepsakesLiveEnabled()
-  ?await query('SELECT DISTINCT album_id FROM keepsakes_event_samples WHERE enabled AND album_id=ANY($1::uuid[])',[[...settings].filter(([,row])=>row.enabled).map(([id])=>id)])
+  ?await query('SELECT DISTINCT s.album_id FROM keepsakes_event_samples s JOIN gallery_albums a ON a.id=s.album_id WHERE a.keepsakes_store_live AND s.enabled AND s.album_id=ANY($1::uuid[])',[[...settings].filter(([,row])=>row.enabled).map(([id])=>id)])
   :{rows:[]};
  return {contactEmail,eventKeepsakesAlbumIds:eventAlbums.map(row=>row.album_id),findMyImage:session.scopes.every(s=>!s.direct&&!s.client),expiresAt:session.expires_at,audience:session.scopes.some(s=>s.client)?'CLIENT':'GUEST',albums,assets:assets.map(a=>({id:a.id,albumId:a.albumId,allowedProductIds:settings.get(a.albumId)?.enabled?settings.get(a.albumId).productIds:[],retailMerchandiseEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&(!a.branded||settings.get(a.albumId)?.brandedMerchandise===true),retailDigitalEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&((['ORIGINAL','PROCESSED'].includes(a.kind)&&!a.branded)||(a.kind==='BRANDED_STRIP'&&a.branded)),sessionId:a.session_id||null,label:a.label||'Event photo',kind:a.kind,branded:a.branded===true,width:a.width,height:a.height,included:a.included===true,merchandiseEligible:a.merchandise_eligible===true,digitalEligible:a.digital_eligible===true,canDownload:a.canDownload===true,url:`/api/keepsakes/photos/assets/${a.id}`}))};
 }
