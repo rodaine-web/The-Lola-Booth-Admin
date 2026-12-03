@@ -1,4 +1,4 @@
-import KeepsakesEventLayouts from '../components/KeepsakesEventLayouts.jsx';
+import KeepsakesEventSamplesAdmin from '../components/KeepsakesEventSamplesAdmin.jsx';
 import GalleryGuestRetrieval from '../components/GalleryGuestRetrieval.jsx';
 import GalleryNotificationReport from '../components/GalleryNotificationReport.jsx';
 import GalleryGuestNotifications from '../components/GalleryGuestNotifications.jsx';
@@ -369,7 +369,7 @@ export default function GalleryAdmin() {
                 "Activity",
                 "Notifications",
                 "Postcards",
-                ...(canProofLayouts ? ["Keepsakes Layouts"] : []),
+                ...(canProofLayouts ? ["Keepsakes Products"] : []),
                 "Match Review",
                 "Settings",
               ].map((t) => (
@@ -419,7 +419,7 @@ export default function GalleryAdmin() {
               </button>
             </div>
           </div>
-          {tab === "Keepsakes Layouts" && canProofLayouts && <KeepsakesEventLayouts key={id} base={`/keepsakes-admin/albums/${id}`}/>}
+          {tab === "Keepsakes Products" && canProofLayouts && <KeepsakesEventSamplesAdmin key={id} base={`/keepsakes-admin/albums/${id}`}/>}
           {tab === 'Notifications' && <GalleryGuestNotifications albumId={id} canApprove={canWrite&&can('write:integrations')} reviewRequest={notificationReviewRequest}/>}
           {tab === "Overview" && (
             <GalleryOverview data={data} onTab={setTab} onAccess={setAccess} />

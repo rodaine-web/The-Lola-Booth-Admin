@@ -1,4 +1,5 @@
 import KeepsakesEventShop from '../components/KeepsakesEventShop.jsx';
+import {layoutProducts} from '../../shared/keepsakes-event-layouts.js';
 import KeepsakesBulk from '../components/KeepsakesBulk.jsx';
 import {ProductConfiguration,KeepsakesCart} from '../components/KeepsakesRetail.jsx';
 import {PublicSiteHeader,PublicSiteFooter,publicOrigins} from '../components/PublicSiteChrome.jsx';
@@ -8,7 +9,7 @@ import {FindPhotos,CheckEmail,RedeemPhotos,Memories,TransferPhotos} from '../com
 import CoreKeepsakePreview from '../components/CoreKeepsakePreview.jsx';
 import {photoSourceForProduct,eligibleProductPhotos,selectedProductPhoto} from '../../shared/keepsakes-photo-access.js';
 import {useEffect,useState} from 'react';
-import {Link,useLocation,useNavigate,useParams} from 'react-router-dom';
+import {Link,Navigate,useLocation,useNavigate,useParams} from 'react-router-dom';
 import {ArrowRight,ArrowLeft,Camera,Diamond,Gift,Truck} from 'lucide-react';
 import {KEEPSAKES_COLLECTIONS,KEEPSAKES_CORE_PRODUCTS,KEEPSAKES_PRODUCT_EXAMPLES} from '../../shared/keepsakes-core-catalogue.js';
 import '../styles/keepsakes-shop.css';
@@ -53,7 +54,8 @@ function Collection({products,error}) {
      <div className="shop-section-heading"><span/><h2>{group.title}</h2><span/></div>
      <div className="shop-products">
       {products.filter(product=>product.collection===group.id&&
-       (product.key!=='photo-book'||!staging&&eligibleBooks)).map(product=>eventCard(product)||<ProductCard key={product.key} product={product}/>)}
+       (product.key!=='photo-book'||!staging&&eligibleBooks)).map(product=>eventCard(product)||((!staging||!collection||product.collection==='digital'||product.key==='photo-book')
+        ? <ProductCard key={product.key} product={product}/> : null))}
      </div>
     </section>)}
    {staging&&!selection&&book&&eligibleBooks&&<section className="shop-section">
@@ -68,6 +70,7 @@ function Product({products}){
  const {productKey}=useParams(),{collection,selected,setSelected,cart}=useKeepsakesPhotos(),[photoChoice,setPhotoChoice]=useState(null),[picker,setPicker]=useState(false),[back,setBack]=useState(false),[exampleIndex,setExampleIndex]=useState(0);
  useEffect(()=>{setPhotoChoice(null);setPicker(false);setBack(false);setExampleIndex(0);},[productKey,location.search]);
  const p=products.find(p=>p.key===productKey);if(!p)return <section className="shop-banner"><h1>That keepsake is unavailable</h1><Link to="/shop/collection">Explore the collection</Link></section>;
+ if(collection&&window.location.hostname.startsWith("staging")&&Object.hasOwn(layoutProducts,p.key))return <Navigate replace to="/shop/collection"/>;
  const editing=cart.find(i=>i.id===new URLSearchParams(location.search).get('cartItem')&&i.productKey===p.key);
  const candidates=eligibleProductPhotos(p,collection?.assets||[]),chosen=photoChoice?.productKey===p.key?photoChoice.id:editing?.assetIds[0]||selectedProductPhoto(p,collection?.assets||[],selected[0]);
  const source=photoSourceForProduct(p,collection?.assets||[],chosen);

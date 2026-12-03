@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx';
-import CoreKeepsakePreview from './CoreKeepsakePreview.jsx';
-import {demoExamples} from './keepsakes-demo-examples.js';
+import KeepsakesSamplePostcard from './KeepsakesSamplePostcard.jsx';
 import './keepsakes-event-shop.css';
 
-const label = option => (option.count === 0 ? `${option.orientation === 'landscape' ? 'Landscape' : 'Portrait'} · Finished design` : (option.orientation === 'portrait' ? 'Portrait' :
-  option.orientation === 'landscape' ? 'Landscape' : 'Square') +
+const label = option => option.label || (
+  (option.orientation === 'portrait' ? 'Portrait · 6×4' : option.orientation === 'landscape' ? 'Landscape · 4×6' : 'Square') +
   ` · ${option.count} photo${option.count === 1 ? '' : 's'}`);
 
 function usePreview(path, body, request) {
@@ -31,24 +30,10 @@ function usePreview(path, body, request) {
 const sourceKey = asset => asset.sessionId || asset.id;
 const orientationLabel = value => value.charAt(0).toUpperCase() + value.slice(1);
 
-function EventCardPreview({ product, option, retailImage }) {
-  const photoIds = option.photoIds.slice(0, option.count);
-  const proof = usePreview(`event-layouts/${option.id}/preview`, { photoIds }, retailImage);
-  if (proof?.url) return <CoreKeepsakePreview product={product} artworkUrl={proof.url} photographic/>;
-  return <p className="event-keepsake-body" role={proof?.error ? 'alert' : 'status'}>
-    {proof?.error || 'Preparing your keepsake…'}
-  </p>;
-}
-
-function DemoProductCardImage({ product }) {
-  const example = demoExamples[product.key];
-  const [x,y,width,height] = example.bounds;
-  return <div className="event-demo-example" style={{aspectRatio:example.ratio,
-     width:`${Math.min(100, example.ratio * 100)}%`}}>
-    <img src={`/brand/keepsakes-demo/${product.key}.webp`} alt={`${product.title} product example`}
-      loading="lazy" style={{left:`${-100*x/width}%`,top:`${-100*y/height}%`,
-        width:`${100/width}%`,height:`${100/height}%`}}/>
-  </div>;
+function ProductSampleImage({ product, option, retailImage }) {
+  const image=usePreview(option?`event-samples/${option.id}/image`:'',null,retailImage);
+  return image?.url?<img className="event-sample-image" src={image.url} alt={`${product.title} product example`}/>:
+    <p className="event-keepsake-body" role={image?.error?'alert':'status'}>{image?.error||'Loading product example…'}</p>;
 }
 
 function ProductOptions({ product, options, preferredOrientation, retailImage, start }) {
@@ -62,10 +47,7 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
   const choice = designs.find(option => option.id === format.design) || designs[0];
   if (!choice) return null;
   return <article className="shop-product event-keepsake-card">
-    <div className="event-keepsake-visual">
-      {demoExamples[product.key]?.orientation === choice.orientation ? <DemoProductCardImage product={product}/> :
-        <EventCardPreview product={product} option={choice} retailImage={retailImage}/>}
-    </div>
+    <div className="event-keepsake-visual"><ProductSampleImage product={product} option={choice} retailImage={retailImage}/></div>
     <div className="event-keepsake-body">
       <h3>{product.title}</h3>
       {product.description && <p>{product.description}</p>}
@@ -93,13 +75,14 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   const [photoIds, setPhotos] = useState([]);
   const [cart, setCart] = useState([]);
   const [checkout, setCheckout] = useState(false);
+  const [editingBack,setEditingBack]=useState(false);
   const configuration = useRef(null);
   useEffect(() => { if (chosen) configuration.current?.focus(); }, [chosen]);
 
   useEffect(() => {
     if (!collection || !enabled) return;
     let active = true;
-    retail('event-layouts').then(result => { if(active) setCatalogue({ collection, options: result.options }); })
+    retail('event-samples').then(result => { if(active) setCatalogue({ collection, options: result.options }); })
       .catch(() => { if(active) setCatalogue({ collection, options: [] }); });
     return () => { active = false; };
   }, [collection, retail, enabled]);
@@ -127,25 +110,20 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   const product = available.find(item => item.key === chosen?.productKey);
   const option = options.find(item => item.id === chosen?.layoutId && item.products.includes(product?.key));
   const selections = option ? photoIds.filter(id => option.photoIds.includes(id)) : [];
-  const previewPath = option
-    ? `event-layouts/${option.id}/preview` : '';
-  const proof = usePreview(previewPath, { photoIds: selections }, retailImage);
   const postcardChoices = option && product?.key === 'postcard'
     ? options.filter(item => item.albumId === option.albumId && item.count === option.count && item.products.includes('postcard')) : [];
   const postcardOrientations = [...new Set(postcardChoices.map(item => item.orientation))];
-  const backLayout = option && product?.key === 'postcard'
-    ? options.find(item => item.albumId === option.albumId && item.products.includes('postcard')) : null;
-  const back = usePreview(backLayout ? `event-layouts/${backLayout.id}/postcard-back` : '', null, retailImage);
-
+  const backSample = postcardChoices[0];
   function start(productKey, next) {
     setChosen({ productKey, layoutId: next.id });
     const eligibleSelected = selected.filter(id => next.photoIds.includes(id)).slice(0,next.count);
     setPhotos(next.count && next.photoIds.length === next.count ? next.photoIds : eligibleSelected);
     setCheckout(false);
+    setEditingBack(false);
   }
-  function add() {
-    if (!proof?.url || !option || !product || !option.count || selections.length !== option.count) return;
-    const item = { product, option, photos: selections, id: crypto.randomUUID(), collection };
+  function add(postcard) {
+    if (!option || !product || !option.count || selections.length !== option.count || (product.key==='postcard'&&!postcard)) return;
+    const item = { product, option, photos: selections, postcard, id: crypto.randomUUID(), collection };
     setCart(items => [...items, item]);
     setChosen(null);
   }
@@ -178,7 +156,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
       {!option.count ? <p>This finished design is available to preview.</p> :
         option.photoIds.length < option.count ? <p>This layout needs {option.count} photos. This link provides {option.photoIds.length}.</p> :
           <p>Choose {option.count === 1 ? 'a photo' : `${option.count} photos in the order you want them placed`}.</p>}
-      <div className="shop-photo-picker">
+      {!editingBack&&<div className="shop-photo-picker">
         {option.count > 0 && option.photoIds.map((id, index) => {
           const asset = collection.assets.find(item => item.id === id);
           const position = selections.indexOf(id);
@@ -189,22 +167,28 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
             <span>Photo {index + 1}{position >= 0 ? ` · Choice ${position + 1}` : ''}</span>
           </button>;
         })}
-      </div>
+      </div>}
       <div className="event-keepsake-proof">
-        {proof?.url && <>
-          <figure><CoreKeepsakePreview product={product} artworkUrl={proof.url} photographic/><figcaption>Your product preview</figcaption></figure>
-          <figure><img src={proof.url} alt="Personalized artwork"/><figcaption>{product.key === 'postcard' ? 'Postcard front artwork' : 'Your layout proof'}</figcaption></figure>
-        </>}
-        {back?.url && <figure><img src={back.url} alt="Configured postcard back"/><figcaption>Postcard back</figcaption></figure>}
+       <figure><ProductSampleImage product={product} option={option} retailImage={retailImage}/><figcaption>Product example</figcaption></figure>
       </div>
-      {previewPath && !proof && <p role="status">Preparing your preview…</p>}
-      {(proof?.error || back?.error) && <p role="alert">{proof?.error || back?.error}</p>}
-      <button type="button" className="shop-button" disabled={!proof?.url || !option.count || selections.length !== option.count || (product.key === 'postcard' && !back?.url)} onClick={add}>Add to preview cart</button>
+      {product.key==='postcard'&&editingBack?<KeepsakesSamplePostcard key={option.albumId} sampleId={backSample.id}
+       retailImage={retailImage} onBack={()=>setEditingBack(false)} onAdd={add}/>:
+       <button type="button" className="shop-button" disabled={selections.length!==option.count}
+        onClick={()=>product.key==='postcard'?setEditingBack(true):add()}>
+        {product.key==='postcard'?'Design postcard back':'Add to preview cart'}
+       </button>}
     </section>}
     {(items.length > 0 || checkout) && <section className="event-keepsake-config" aria-label="Preview cart">
       <h3>Preview cart</h3>
-      {items.map(item => <p key={item.id}>{item.product.title} · {label(item.option)}
-        {' '}<button type="button" onClick={() => setCart(rows => rows.filter(row => row.id !== item.id))}>Remove</button></p>)}
+      {items.map(item => <article key={item.id} className="shop-configure">
+        <h4>{item.product.title} · {label(item.option)}</h4>
+        <div className="event-keepsake-proof">
+         <figure><ProductSampleImage product={item.product} option={item.option} retailImage={retailImage}/><figcaption>Product example</figcaption></figure>
+         {item.photos.map((id,index)=><figure key={id}><GuestPhoto asset={collection.assets.find(asset=>asset.id===id)} alt={`Photo to print ${index+1}`}/></figure>)}
+        </div>
+        {item.postcard&&<p>{item.postcard.recipients.length} postcard{item.postcard.recipients.length===1?'':'s'} · return and recipient addresses entered.</p>}
+        <button type="button" onClick={() => setCart(rows => rows.filter(row => row.id !== item.id))}>Remove</button>
+      </article>)}
       {items.length > 0 && <button type="button" className="shop-button" onClick={() => {
         setCart(rows => rows.filter(row => row.collection !== collection));
         setCheckout(true);

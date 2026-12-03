@@ -13,7 +13,7 @@ const unavailable = () => new AppError('Event layout preview unavailable.', 404,
 const allowedPhoto = asset => asset.merchandise_eligible && !asset.branded && ['ORIGINAL', 'PROCESSED'].includes(asset.kind);
 const productsFor = group => group === 'shared-print' ? sharedPrintPreviewProducts : [group];
 
-async function previewScope(token) {
+export async function previewScope(token) {
   if (process.env.APP_ENV !== 'staging') throw unavailable();
   const { assets, albums } = await sessionAssets(token);
   const authorized = [];
