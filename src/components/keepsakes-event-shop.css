@@ -25,3 +25,5 @@
 }
 .event-demo-example{position:relative;overflow:hidden}
 .event-demo-example img{position:absolute;max-width:none;display:block}
+.event-sample-image{width:100%;aspect-ratio:1;object-fit:contain;display:block;background:#f6eee7;border-radius:6px}
+.event-sample-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px}

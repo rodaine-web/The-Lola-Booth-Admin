@@ -1,3 +1,4 @@
+import * as eventSamples from '../services/keepsakes-event-samples.js';
 import * as eventPreview from '../services/keepsakes-event-preview.js';
 import {pipeline} from 'node:stream/promises';
 import {artworkMedia} from '../services/gallery-postcard-artwork-service.js';
@@ -63,6 +64,14 @@ keepsakesPublicRouter.post('/photos/redeem',photoLookupLimit,wrap(r=>photoAccess
 keepsakesPublicRouter.post('/photos/link',photoLookupLimit,wrap(r=>photoAccess.directPhotoAccess(z.enum(['photo','p','a']).parse(r.body.type),z.string().max(100).parse(r.body.token))));
 keepsakesPublicRouter.post('/photos/handoff',wrap(r=>{const input=z.object({selected:z.array(id).min(1).max(1000),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.createPhotoHandoff(photoBearer(r),input.selected,input.target);}));
 keepsakesPublicRouter.post('/photos/handoff/redeem',photoLookupLimit,wrap(r=>{const input=z.object({code:z.string().max(100),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.redeemPhotoHandoff(input.code,input.target);}));
+keepsakesPublicRouter.get('/photos/commerce/event-samples',wrap(r=>eventSamples.customerSamples(photoBearer(r))));
+keepsakesPublicRouter.get('/photos/commerce/event-samples/:id/image',asyncHandler(async(req,res)=>{
+ res.type('image/webp').send(await eventSamples.customerSampleImage(photoBearer(req),id.parse(req.params.id)));
+}));
+keepsakesPublicRouter.post('/photos/commerce/event-samples/:id/postcard-back',asyncHandler(async(req,res)=>{
+ const design=z.object({message:z.string().max(600),messageFont:z.enum(POSTCARD_FONTS.map(f=>f.id)),messageColor:z.enum(POSTCARD_COLORS.map(c=>c.value))}).strict().parse(req.body);
+ res.type('image/png').send(await eventSamples.postcardSampleBack(photoBearer(req),id.parse(req.params.id),design));
+}));
 keepsakesPublicRouter.get('/photos/commerce/event-layouts',wrap(r=>eventPreview.eventLayoutOptions(photoBearer(r))));
 keepsakesPublicRouter.post('/photos/commerce/event-layouts/:revision/preview',asyncHandler(async(req,res)=>{
  const {photoIds}=z.object({photoIds:z.array(id).max(4)}).strict().parse(req.body);
@@ -127,6 +136,14 @@ function eventLayoutParams(req) {
      (count!==undefined && ((!shared && !multiPhotoLayoutProducts.includes(product)) || (!/^[234]$/.test(count) && !(shared && count==='display'))))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
  return {albumId,variant,orientation,count};
 }
+const samplePath='/albums/:id/event-samples';
+keepsakesAdminRouter.get(samplePath,layoutWrite,wrap(r=>eventSamples.adminSamples(eventLayoutAlbum(r))));
+keepsakesAdminRouter.post(samplePath+'/:product',layoutWrite,wrap(r=>eventSamples.addSample(eventLayoutAlbum(r),r.params.product,r.body)));
+keepsakesAdminRouter.patch(samplePath+'/:sampleId',layoutWrite,wrap(r=>eventSamples.editSample(eventLayoutAlbum(r),id.parse(r.params.sampleId),r.body)));
+keepsakesAdminRouter.delete(samplePath+'/:sampleId/:revision',layoutWrite,wrap(r=>eventSamples.removeSample(eventLayoutAlbum(r),id.parse(r.params.sampleId),id.parse(r.params.revision))));
+keepsakesAdminRouter.get(samplePath+'/:sampleId/image',layoutWrite,asyncHandler(async(req,res)=>{
+ res.type('image/webp').send(await eventSamples.sampleImage(id.parse(req.params.sampleId),[eventLayoutAlbum(req)]));
+}));
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
  const {rows:layouts}=await query('SELECT variant, revision, approved_at FROM keepsakes_event_layouts WHERE album_id=$1',[eventLayoutAlbum(req)]);
  return {layouts};
