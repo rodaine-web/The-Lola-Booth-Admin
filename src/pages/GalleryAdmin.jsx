@@ -1,3 +1,4 @@
+import KeepsakesEventSamplesAdmin from '../components/KeepsakesEventSamplesAdmin.jsx';
 import GalleryGuestRetrieval from '../components/GalleryGuestRetrieval.jsx';
 import GalleryNotificationReport from '../components/GalleryNotificationReport.jsx';
 import GalleryGuestNotifications from '../components/GalleryGuestNotifications.jsx';
@@ -47,6 +48,15 @@ const readFile = (file) =>
 export default function GalleryAdmin() {
   const {can}=useAuth();
   const canWrite=can("write:operations");
+  const [eventLive,setEventLive]=useState(false);
+  const staging=location.hostname === "stagingadmin.thelolabooth.com" || import.meta.env.DEV;
+  const canProofLayouts=canWrite && (staging||eventLive);
+  useEffect(()=>{
+    if(!canWrite||staging)return;
+    let active=true;
+    api.get('/keepsakes/catalogue').then(result=>{if(active)setEventLive(result.eventKeepsakesAdmin===true);}).catch(()=>{});
+    return()=>{active=false;};
+  },[canWrite,staging]);
   const { id } = useParams(),
     navigate = useNavigate(),
     [params] = useSearchParams();
@@ -367,6 +377,7 @@ export default function GalleryAdmin() {
                 "Activity",
                 "Notifications",
                 "Postcards",
+                ...(canProofLayouts ? ["Keepsakes Products"] : []),
                 "Match Review",
                 "Settings",
               ].map((t) => (
@@ -416,6 +427,7 @@ export default function GalleryAdmin() {
               </button>
             </div>
           </div>
+          {tab === "Keepsakes Products" && canProofLayouts && <KeepsakesEventSamplesAdmin key={id} showTestOrders={staging} base={`/keepsakes-admin/albums/${id}`}/>}
           {tab === 'Notifications' && <GalleryGuestNotifications albumId={id} canApprove={canWrite&&can('write:integrations')} reviewRequest={notificationReviewRequest}/>}
           {tab === "Overview" && (
             <GalleryOverview data={data} onTab={setTab} onAccess={setAccess} />

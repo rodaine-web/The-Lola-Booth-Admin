@@ -1,4 +1,4 @@
-import {keepsakesEnabled,keepsakesDiscoveryEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
+import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
 import {allocateKeepsakesDiscount,itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
 import {refundedOrderHold,remainingItemUnits} from '../../../shared/keepsakes-refunds.js';
@@ -103,6 +103,7 @@ const addressForProdigi=a=>({line1:a.address1,line2:a.address2||'',townOrCity:a.
 export {addressForProdigi};
 export async function quoteKeepsakes(type,token,input){
  const cart=keepsakesCart.parse(input),scope=await keepsakesScope(type,token),{settings,products}=await availableProducts(scope),items=[],issues=[],warnings=[];
+ if(cart.items.some(item=>item.eventDesign)&&cart.items.some(item=>!item.eventDesign))throw new AppError('Check out event-designed keepsakes separately from other items.',422,'KEEPSAKES_EVENT_CART_MIXED');
  const shippingSettings=await shippingConfig();let shippingSnapshot=null;
  if(!settings.enabled)throw new AppError('Shopping is not enabled for this gallery.',409,'KEEPSAKES_GALLERY_DISABLED');
  if(cart.items.reduce((sum,item)=>sum+item.quantity*Math.max(1,item.recipients.length),0)>100)throw new AppError('Use up to 100 physical units per purchase.',422,'KEEPSAKES_CART_LIMIT');
@@ -114,7 +115,15 @@ export async function quoteKeepsakes(type,token,input){
   const assets=item.assetIds.map(id=>scope.assets.find(a=>a.id===id));
   if(assets.some(a=>!a||a.allowedProductIds&&!a.allowedProductIds.includes(product.id)))throw unavailable();
   if(new Set(item.assetIds).size!==item.assetIds.length)throw new AppError('Select each photo once per item.',422,'KEEPSAKES_ASSET_DUPLICATE');
-  if(product.provider==='DIGITAL_EDIT'){
+  if(product.provider==='LOB'&&keepsakesMode()==='LIVE'&&!item.eventDesign)throw unavailable();
+  if(item.eventDesign){
+   if(type!=='session'||!eventKeepsakesEnabled()||!['IN_HOUSE','LOB'].includes(product.provider))throw unavailable();
+   const [{validateEventPaymentDesign},{previewScope}]=await Promise.all([import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')]);
+   const {assets:eligible}=await previewScope(token);
+   item.eventDesign=await validateEventPaymentDesign(item.eventDesign,product.catalogue_key,item.assetIds,eligible);
+   if(variant.orientation&&item.eventDesign.orientation!=='square'&&product.provider!=='LOB'&&variant.orientation.toLowerCase()!==item.eventDesign.orientation)throw new AppError('The product variant does not match this design. Choose the matching orientation.',422,'KEEPSAKES_VARIANT_ORIENTATION');
+   for(const asset of assets)await verifiedGalleryBytes(asset);
+  }else if(product.provider==='DIGITAL_EDIT'){
    const {photoSourceForProduct}=await import('../../../shared/keepsakes-photo-access.js');
    const core=keepsakesCoreProduct(product.catalogue_key),required=core&&photoSourceForProduct(core,assets.map(a=>({...a,sessionId:a.session_id})),assets[0]?.id);
    if(!required?.asset||assets.some(a=>!a.digital_eligible)||item.quantity!==1||assets.length!==(core.source==='PHOTO_AND_STRIP'?2:1))throw new AppError(required?.reason||'Suitable original editing sources are required.',422,'KEEPSAKES_EDIT_SOURCE');
@@ -136,7 +145,7 @@ export async function quoteKeepsakes(type,token,input){
    if(type==='session'&&!variableInsertProduct(product,variant)){const inchesW=artwork.renderedSize.widthPx/variant.printSpec.dpi,inchesH=artwork.renderedSize.heightPx/variant.printSpec.dpi;const dpi=Math.min(artwork.crop.width/inchesW,artwork.crop.height/inchesH);if(dpi<150){if(allowUpscale)warnings.push(`${keepsakesCoreProduct(product.catalogue_key)?.title||product.title}: this crop may print soft or pixelated. Review the proof carefully before approving.`);else throw new AppError('This photo does not have enough resolution for the selected print size. Choose another photo or a smaller size.',422,'KEEPSAKES_PRINT_RESOLUTION');}}
    if(artwork.buffer.length>20*1024*1024)throw new AppError('The configured print file exceeds the supported artwork size.',422,'KEEPSAKES_ARTWORK_SIZE');
   }
-  if(product.provider!=='DIGITAL_EDIT'&&product.category!=='bundle'&&assets.length!==1)throw new AppError('Select one photo for this product.',422,'KEEPSAKES_ASSET_COUNT');
+  if(!item.eventDesign&&product.provider!=='DIGITAL_EDIT'&&product.category!=='bundle'&&assets.length!==1)throw new AppError('Select one photo for this product.',422,'KEEPSAKES_ASSET_COUNT');
   if(product.provider==='LOB'&&(!item.recipients.length||!item.returnAddress))throw new AppError('Postcards need a sender name and return address, plus one name and address per recipient.',422,'KEEPSAKES_POSTCARD_ADDRESS');
   if(product.provider!=='LOB'&&item.recipients.length)throw new AppError('Only postcards accept separate recipients.',422,'KEEPSAKES_RECIPIENTS_INVALID');
   if(product.provider==='LOB'&&variant.backTemplate===STANDARD_POSTCARD_TEMPLATE&&item.quantity!==1)throw new AppError('Choose one recipient per postcard; copies cannot multiply recipients.',422,'KEEPSAKES_POSTCARD_QUANTITY');
@@ -156,10 +165,17 @@ export async function quoteKeepsakes(type,token,input){
    shipping+=prodigiMoneyCents(quote.shipping);
    item.supplierQuote={total:quote.total,shipping:quote.shipping,tax:quote.tax,quotedAt:new Date().toISOString()};
   }
-  if(product.provider==='LOB'&&(!process.env.LOB_TEST_API_KEY?.startsWith('test_')||process.env.LOB_STAGING_TEST_ENABLED!=='true'))issues.push('Lob test mailing is not configured.');
+  if(!item.eventDesign&&product.provider==='LOB'&&(!process.env.LOB_TEST_API_KEY?.startsWith('test_')||process.env.LOB_STAGING_TEST_ENABLED!=='true'))issues.push('Lob test mailing is not configured.');
   subtotal+=product.retail_cents*units;
   let backArtworkId,backArtworkChecksum;
-  if(product.provider==='LOB'){
+  if(item.eventDesign&&product.provider==='LOB'){
+   const {postcardSampleBack}=await import('./keepsakes-event-samples.js');
+   item.eventPostcardBackChecksums=[];
+   for(const recipient of item.recipients){
+    const bytes=await postcardSampleBack(token,item.eventDesign.id,{message:recipient.message,messageFont:recipient.messageFont,messageColor:recipient.messageColor,postcardArtworkColor:item.postcardArtworkColor},item.eventDesign.revision);
+    item.eventPostcardBackChecksums.push(keepsakesHash(bytes));
+   }
+  }else if(product.provider==='LOB'){
    let bytes;
    if(variant.backTemplate===STANDARD_POSTCARD_TEMPLATE){bytes=await standardPostcardBack();backArtworkChecksum=STANDARD_POSTCARD_SHA256;}
    else{
@@ -221,7 +237,7 @@ export async function quoteKeepsakes(type,token,input){
  const row=(await query(`INSERT INTO keepsakes_quotes(album_id,scope_hash,snapshot,contact_ciphertext,subtotal_cents,shipping_cents,tax_cents,total_cents,checkout_ready)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,expires_at`,[scope.albumId,scope.scopeHash,JSON.stringify(snapshot),encryptSecretJson({email:cart.email,shippingAddress:cart.shippingAddress,billingAddress:cart.billingAddress}),subtotal,shipping,tax,total,issues.length===0])).rows[0];
  const {keepsakesProofDescriptors}=await import('./keepsakes-proof-service.js');
- return {discountCode:discount?.code||null,discountCents:discount?.cents||0,items:items.map(i=>({title:i.product.title,variant:i.variant.label,quantity:i.units,grossCents:i.product.retailCents*i.units,netCents:itemNetCents(i)})),taxAtCheckout,quoteId:row.id,subtotalCents:subtotal,shippingCents:shipping,taxCents:tax,totalCents:total,currency:'USD',expiresAt:row.expires_at,checkoutReady:!issues.length,issues,warnings,deliveryServices:shippingSnapshot?.parcels.map(p=>({carrier:p.rate.carrier,service:p.rate.service,cents:p.rate.cents,estimatedDays:p.rate.estimatedDays}))||[],...(items.some(i=>i.printReviewPolicy)?{printApprovalVersion:PRINT_REVIEW_VERSION,printApprovalStatement:PRINT_REVIEW_STATEMENT}:{}),proofs:keepsakesProofDescriptors(type,token,row.id,items)};
+ return {discountCode:discount?.code||null,discountCents:discount?.cents||0,items:items.map(i=>({title:i.product.title,variant:i.eventDesign?(i.eventDesign.label||i.eventDesign.orientation+' · '+i.eventDesign.photo_count+' photo(s)'):i.variant.label,quantity:i.units,grossCents:i.product.retailCents*i.units,netCents:itemNetCents(i)})),taxAtCheckout,quoteId:row.id,subtotalCents:subtotal,shippingCents:shipping,taxCents:tax,totalCents:total,currency:'USD',expiresAt:row.expires_at,checkoutReady:!issues.length,issues,warnings,deliveryServices:shippingSnapshot?.parcels.map(p=>({carrier:p.rate.carrier,service:p.rate.service,cents:p.rate.cents,estimatedDays:p.rate.estimatedDays}))||[],...(items.some(i=>i.printReviewPolicy)?{printApprovalVersion:PRINT_REVIEW_VERSION,printApprovalStatement:PRINT_REVIEW_STATEMENT}:{}),proofs:keepsakesProofDescriptors(type,token,row.id,items)};
 }
 export async function checkoutKeepsakes(type,token,quoteId,{proofReviewed=false,printApprovalVersion}={}){
  const scope=await keepsakesScope(type,token);
@@ -238,6 +254,12 @@ export async function checkoutKeepsakes(type,token,quoteId,{proofReviewed=false,
    for(const i of quote.snapshot.items){
     const p=products.find(p=>p.id===i.product.id),digital=i.product.provider==='DIGITAL_EDIT';
     if(!settings.enabled||!p||p.retail_cents!==i.product.retailCents||new Date(p.updated_at).toISOString()!==new Date(i.product.configurationVersion).toISOString()||JSON.stringify(p.variants.find(v=>v.id===i.variant.id))!==JSON.stringify(i.variant)||i.assets.some(a=>!scope.assets.some(s=>s.id===a.id&&s.checksum===a.checksum&&s.allowedProductIds.includes(p.id)&&(digital?s.digital_eligible:s.merchandise_eligible))))throw new AppError('Your product configuration or photo permissions changed. Refresh the cart.',409,'KEEPSAKES_QUOTE_CHANGED');
+    if(i.eventDesign){
+     if(!eventKeepsakesEnabled())throw unavailable();
+     const [{validateEventPaymentDesign},{previewScope}]=await Promise.all([import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')]);
+     const {assets:eligible}=await previewScope(token);
+     await validateEventPaymentDesign(i.eventDesign,p.catalogue_key,i.assets.map(asset=>asset.id),eligible,{lock:true});
+    }
     if(p.provider==='IN_HOUSE'&&(!p.operational_config?.productionReady||p.operational_config.stockUnits!=null&&p.operational_config.stockUnits<i.units))throw new AppError('Stock or production capacity changed. Refresh the cart.',409,'KEEPSAKES_PRODUCTION_NOT_READY');
    }
   }else{
@@ -326,6 +348,14 @@ export async function handleKeepsakesStripeEvent(event){
    if(row.stripe_session_id!==object.id||row.total_cents!==object.amount_total||object.currency!=='usd'||!object.payment_intent)throw new AppError('Payment does not match the Keepsakes checkout.',409,'KEEPSAKES_PAYMENT_MISMATCH');
    if(!row.paid_at){
     if(['CANCELLED','REFUNDED','REFUND_PENDING'].includes(row.status))throw new AppError('Payment requires reconciliation for this closed order.',409,'KEEPSAKES_PAYMENT_REVIEW');
+    const eventDesignOrder=row.snapshot.items.some(item=>item.eventDesign);
+    if(eventDesignOrder){
+     if(row.mode!==keepsakesMode())throw unavailable();
+     await query("UPDATE keepsakes_orders SET status='REQUIRES_REVIEW',stripe_payment_intent=$2,paid_at=now(),last_error=$3,updated_at=now() WHERE id=$1",
+      [row.id,object.payment_intent,'Event design order held for artwork review.']);
+     await query('INSERT INTO keepsakes_events(order_id,action,provider_event_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[row.id,event.type,event.id]);
+     return;
+    }
     // Lock products in a stable order and aggregate repeated product lines.
     const reservations=new Map();for(const i of row.snapshot.items.filter(i=>i.product.provider==='IN_HOUSE'))reservations.set(i.product.id,(reservations.get(i.product.id)||0)+i.units);
     const stock=(await query('SELECT id,active,verified,operational_config FROM keepsakes_products WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE',[[...reservations.keys()]])).rows;
