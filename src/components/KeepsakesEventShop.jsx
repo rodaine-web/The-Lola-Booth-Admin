@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx';
-import { keepsakesExample } from '../../shared/keepsakes-core-catalogue.js';
 import CoreKeepsakePreview from './CoreKeepsakePreview.jsx';
 import './keepsakes-event-shop.css';
 
@@ -28,8 +27,18 @@ function usePreview(path, body, request) {
   return result?.path === path && result.key === key ? result : null;
 }
 
-export default function KeepsakesEventShop({ products }) {
-  const { collection, retail, retailImage } = useKeepsakesPhotos();
+function EventCardPreview({ product, option, selected, retailImage }) {
+  const eligible = new Set(option.photoIds);
+  const selectedIds = selected.filter(id => eligible.has(id));
+  const photoIds = [...new Set([...selectedIds, ...option.photoIds])].slice(0, option.count);
+  const proof = usePreview(`event-layouts/${option.id}/preview`, { photoIds }, retailImage);
+  if (proof?.url) return <CoreKeepsakePreview product={product} artworkUrl={proof.url}/>;
+  return <p className="event-keepsake-body" role={proof?.error ? 'alert' : 'status'}>
+    {proof?.error || 'Putting your photo into the event layout…'}
+  </p>;
+}
+export default function KeepsakesEventShop({ products, onProducts }) {
+  const { collection, retail, retailImage, selected } = useKeepsakesPhotos();
   const [catalogue, setCatalogue] = useState(null);
   const [chosen, setChosen] = useState(null);
   const [photoIds, setPhotos] = useState([]);
@@ -48,6 +57,8 @@ export default function KeepsakesEventShop({ products }) {
 
   const options = catalogue?.collection === collection ? catalogue.options : [];
   const available = products.filter(product => options.some(option => option.products.includes(product.key)));
+  const productKeys = available.map(item => item.key).join(',');
+  useEffect(() => { onProducts(productKeys); }, [onProducts, productKeys]);
   const product = available.find(item => item.key === chosen?.productKey);
   const option = options.find(item => item.id === chosen?.layoutId && item.products.includes(product?.key));
   const selections = option ? photoIds.filter(id => option.photoIds.includes(id)) : [];
@@ -58,7 +69,8 @@ export default function KeepsakesEventShop({ products }) {
 
   function start(productKey, next) {
     setChosen({ productKey, layoutId: next.id });
-    setPhotos(next.photoIds.length === 1 ? [next.photoIds[0]] : []);
+    const eligibleSelected = selected.filter(id => next.photoIds.includes(id)).slice(0,next.count);
+    setPhotos(next.photoIds.length === 1 ? [next.photoIds[0]] : eligibleSelected);
     setCheckout(false);
   }
   function add() {
@@ -76,7 +88,8 @@ export default function KeepsakesEventShop({ products }) {
     <p>Staging preview · Try personalization and a simulated checkout.</p>
     <div className="shop-products">
       {available.map(item => <article className="shop-product" key={item.key}>
-        <img className="event-keepsake-photo" src={keepsakesExample(item.key) || item.image} alt={item.title}/>
+        <EventCardPreview product={item} option={options.find(variant => variant.products.includes(item.key))}
+          selected={selected} retailImage={retailImage}/>
         <div className="event-keepsake-body">
           <h3>{item.title}</h3>
           {options.filter(variant => variant.products.includes(item.key)).map((variant,index) =>
