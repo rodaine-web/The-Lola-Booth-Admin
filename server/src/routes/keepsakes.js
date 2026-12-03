@@ -123,7 +123,7 @@ function eventLayoutParams(req) {
  const shared=product===sharedPrintLayoutProduct;
  if ((!shared && !Object.hasOwn(layoutProducts,product)) || (shared && !orientation) || extra!==undefined ||
      (orientation!==undefined && !layoutOrientations.includes(orientation)) ||
-     (count!==undefined && ((!shared && !multiPhotoLayoutProducts.includes(product)) || !/^[234]$/.test(count)))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
+     (count!==undefined && ((!shared && !multiPhotoLayoutProducts.includes(product)) || (!/^[234]$/.test(count) && !(shared && count==='display'))))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
  return {albumId,variant,orientation};
 }
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
@@ -153,7 +153,7 @@ keepsakesAdminRouter.put(layoutPath,layoutWrite,wrap(async req=>{
  try {
   const input=sharp(bytes,{limitInputPixels:16_000_000});
   const metadata=await input.metadata();
-  if (metadata.format!=='png' || !metadata.hasAlpha) throw new Error();
+  if (metadata.format!=='png' || (!metadata.hasAlpha && !variant.endsWith(':display'))) throw new Error();
   const actual=metadata.width===metadata.height ? 'square' : metadata.width>metadata.height ? 'landscape' : 'portrait';
   if (actual !== (orientation ?? 'square')) {
    throw new AppError(`Upload a ${orientation ?? 'square'} PNG for this option.`,400,'INVALID_LAYOUT_ORIENTATION');
