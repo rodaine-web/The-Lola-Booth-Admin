@@ -28,7 +28,7 @@ export function keepsakesProofDescriptors(type, token, quoteId, items) {
   const root = type==='session'?`/api/keepsakes/photos/commerce/quotes/${encodeURIComponent(quoteId)}/proofs`:`/api/keepsakes/access/${encodeURIComponent(type)}/${encodeURIComponent(token)}/quotes/${encodeURIComponent(quoteId)}/proofs`;
   return items.flatMap((item, itemIndex) => {
     if (!['PRODIGI', 'LOB','IN_HOUSE'].includes(item.product?.provider)) return [];
-    const proofs = [{label: `${item.product.title || 'Keepsake'} · ${variableInsertProduct(item.product,item.variant)?'photo and crop review · sized in-house':'front'}`, side: 'front', itemIndex, recipientIndex: 0,
+    const proofs = [{label: `${item.product.title || 'Keepsake'} · ${item.eventDesign?'selected design sample':variableInsertProduct(item.product,item.variant)?'photo and crop review · sized in-house':'front'}`, side: 'front', itemIndex, recipientIndex: 0,
       url: `${root}/${itemIndex}/front/0`}];
     if (item.product.provider === 'LOB') for (const [recipientIndex] of (item.recipients || []).entries()) {
       proofs.push({label: `Postcard back · recipient ${recipientIndex + 1} (printer adds address and postage)`,
@@ -51,7 +51,7 @@ export async function keepsakesQuoteProof(type, token, quoteId, {itemIndex, side
     WHERE id=$1 AND scope_hash=$2 AND expires_at>now()`, [quoteId, scope.scopeHash])).rows[0];
   if(quote?.snapshot)quote.snapshot=keepsakesSnapshot(quote.snapshot);
   const item = quote?.snapshot?.items?.[itemIndex];
-  if (!item || !['PRODIGI', 'LOB','IN_HOUSE'].includes(item.product?.provider) || !Array.isArray(item.assets) || item.assets.length !== 1) throw unavailable();
+  if (!item || !['PRODIGI', 'LOB','IN_HOUSE'].includes(item.product?.provider) || !Array.isArray(item.assets) || (!item.eventDesign && item.assets.length !== 1)) throw unavailable();
   if (side === 'back' && (item.product.provider !== 'LOB' || !item.recipients?.[recipientIndex])) throw unavailable();
   if (side === 'front' && recipientIndex !== 0) throw unavailable();
 
@@ -64,6 +64,17 @@ export async function keepsakesQuoteProof(type, token, quoteId, {itemIndex, side
     return current;
   };
   await ensureCurrentAccess();
+  if(item.eventDesign){
+    if(type!=='session'||process.env.APP_ENV!=='staging')throw unavailable();
+    const [{sampleImage,postcardSampleBack},{validateEventPaymentDesign},{previewScope}]=await Promise.all([
+      import('./keepsakes-event-samples.js'),import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')
+    ]);
+    const {assets}=await previewScope(token);
+    const design=await validateEventPaymentDesign(item.eventDesign,item.product.key,item.assets.map(asset=>asset.id),assets);
+    if(side==='front')return renderKeepsakesProofThumbnail(await sampleImage(design.id,[design.album_id],true,design.revision));
+    const recipient=item.recipients[recipientIndex];
+    return renderKeepsakesProofThumbnail(await postcardSampleBack(token,design.id,{message:recipient.message,messageFont:recipient.messageFont,messageColor:recipient.messageColor,postcardArtworkColor:item.postcardArtworkColor},design.revision));
+  }
   let artwork;
   if (side === 'front') {
     const selected = item.assets[0];

@@ -1,3 +1,4 @@
+import {useNavigate} from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx';
 import KeepsakesSamplePostcard from './KeepsakesSamplePostcard.jsx';
@@ -65,7 +66,8 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
   </article>;
 }
 export default function KeepsakesEventShop({ products, children, enabled = true }) {
-  const { collection, retail, retailImage, selected } = useKeepsakesPhotos();
+  const { collection, retail, retailImage, selected, cart:paymentCart, setCart:setPaymentCart } = useKeepsakesPhotos();
+  const navigate=useNavigate();
   const [catalogue, setCatalogue] = useState(null);
   const [chosen, setChosen] = useState(null);
   const [sourceChoice,setSourceChoice] = useState(null);
@@ -140,6 +142,31 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   }
 
   const items = cart.filter(item => item.collection === collection);
+  function openPaymentCart(){
+    setSaveError('');
+    if(paymentCart.some(row=>!row.eventDesign)){
+      setSaveError('Complete or remove the other items in your shopping cart before checking out event keepsakes.');
+      return;
+    }
+    const rows=[];
+    for(const {id,product,option,photos,postcard} of items){
+      const variants=product.variants||[];
+      const variant=variants.find(row=>row.orientation?.toLowerCase()===option.orientation)
+        ||variants.find(row=>!row.orientation)
+        ||(product.key==='postcard'||option.orientation==='square'?variants[0]:null);
+      if(!product.available||!variant){
+        setSaveError(`${product.title} is available to preview. Ordering for this design is still being configured.`);
+        return;
+      }
+      rows.push({id,productKey:product.key,productId:product.productId,variantId:variant.id,variantSnapshot:variant,
+        assetIds:photos,quantity:1,priceSnapshot:product.retailCents,eventDesign:{id:option.id,revision:option.revision},
+        eventLabel:label(option),recipients:postcard?.recipients.map(address=>({...address,message:postcard.design.message,
+          messageFont:postcard.design.messageFont,messageColor:postcard.design.messageColor}))||[],
+        returnAddress:postcard?.returnAddress,postcardArtworkColor:postcard?.design.postcardArtworkColor});
+    }
+    setPaymentCart([...paymentCart.filter(row=>!rows.some(item=>item.id===row.id)),...rows]);
+    navigate('/shop/cart');
+  }
   async function saveTestOrder(){
     if(saving||!items.length)return;
     const itemIds=items.map(item=>item.id).join(',');
@@ -229,6 +256,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
         <button type="button" disabled={saving} onClick={() => setCart(rows => rows.filter(row => row.id !== item.id))}>Remove</button>
       </article>)}
       {saveError&&<p role="alert">{saveError}</p>}
+      {items.length>0&&<button type="button" className="shop-button" disabled={saving} onClick={openPaymentCart}>Continue to test payment</button>}
       {items.length > 0 && <button type="button" className="shop-button" disabled={saving} onClick={saveTestOrder}>
         {saving?'Saving test order…':'Save staging test order'}
       </button>}

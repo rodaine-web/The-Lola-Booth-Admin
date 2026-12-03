@@ -36,6 +36,16 @@ export function orderedEventCaptures(sample,captureIds,assets){
  return captures.map(asset=>({id:asset.id,mediaId:asset.media_id,checksum:asset.checksum,label:asset.label}));
 }
 
+export async function validateEventPaymentDesign(reference,productKey,captureIds,assets,{lock=false}={}){
+ if(process.env.APP_ENV!=='staging')throw selectionChanged();
+ const {rows:[design]}=await query(`SELECT id,revision,album_id,product,orientation,photo_count,label
+  FROM keepsakes_event_samples WHERE id=$1 AND revision=$2 AND product=$3 AND enabled${lock?' FOR SHARE':''}`,
+  [reference.id,reference.revision,productKey]);
+ if(!design)throw selectionChanged();
+ orderedEventCaptures(design,captureIds,assets);
+ return design;
+}
+
 export async function saveEventTestOrder(token,raw){
  const input=request.parse(raw);
  const {assets,session}=await previewScope(token);
