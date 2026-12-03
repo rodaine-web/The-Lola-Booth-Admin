@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { query } from '../db/pool.js';
 import { AppError } from '../utils/errors.js';
 import { sessionAssets } from './keepsakes-photo-access-service.js';
+import { keepsakesSettings } from './keepsakes-service.js';
 import { verifiedGalleryBytes } from './gallery-media-delivery.js';
 import { artworkMedia } from './gallery-postcard-artwork-service.js';
 import { standardPostcardBack } from './keepsakes-postcard-template.js';
@@ -14,19 +15,34 @@ const productsFor = group => group === 'shared-print' ? sharedPrintPreviewProduc
 
 async function previewScope(token) {
   if (process.env.APP_ENV !== 'staging') throw unavailable();
-  return sessionAssets(token);
+  const { assets, albums } = await sessionAssets(token);
+  const authorized = [];
+  for (const albumId of new Set(assets.map(asset => asset.albumId))) {
+    const settings = await keepsakesSettings(albumId);
+    if (!settings.enabled) continue;
+    const photos = assets.filter(asset => asset.albumId === albumId);
+    const originals = photos.filter(allowedPhoto);
+    const composites = settings.brandedMerchandise
+      ? photos.filter(asset => asset.kind === 'COMPOSITE' && asset.merchandise_eligible)
+      : [];
+    // A photo-only capability can have an approved standalone composite with no linked raw.
+    // Use only the photos resolved by that capability, never other album media.
+    authorized.push(...(originals.length ? originals : composites));
+  }
+  return { assets: authorized, albums };
+
 }
 
 export async function eventLayoutOptions(token) {
   const { assets, albums } = await previewScope(token);
-  const ids = [...new Set(assets.filter(allowedPhoto).map(asset => asset.albumId))];
+  const ids = [...new Set(assets.map(asset => asset.albumId))];
   const { rows } = await query(`SELECT album_id, variant, revision FROM keepsakes_event_layouts
     WHERE album_id=ANY($1::uuid[]) AND approved_at IS NOT NULL
       AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?(~[0-9a-f]{32})?$'
     ORDER BY variant`, [ids]);
   return { options: rows.flatMap(row => {
     const [group, orientation = 'square', slots = '1'] = row.variant.split('~')[0].split(':');
-    const photos = assets.filter(asset => asset.albumId === row.album_id && allowedPhoto(asset));
+    const photos = assets.filter(asset => asset.albumId === row.album_id);
     const count = Number(slots);
     if (photos.length < count) return [];
     return [{
@@ -38,7 +54,7 @@ export async function eventLayoutOptions(token) {
 
 async function findLayout(token, revision) {
   const { assets } = await previewScope(token);
-  const albumIds = [...new Set(assets.filter(allowedPhoto).map(asset => asset.albumId))];
+  const albumIds = [...new Set(assets.map(asset => asset.albumId))];
   const { rows:[layout] } = await query(`SELECT album_id, variant, artwork FROM keepsakes_event_layouts
      WHERE revision=$1 AND album_id=ANY($2::uuid[]) AND approved_at IS NOT NULL
        AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?(~[0-9a-f]{32})?$'`, [revision, albumIds]);
@@ -49,7 +65,7 @@ async function findLayout(token, revision) {
 export async function eventLayoutPreview(token, revision, photoIds) {
   const { layout, assets } = await findLayout(token, revision);
   const count = Number(layout.variant.split('~')[0].split(':')[2] || 1);
-  const ordered = photoIds.map(id => assets.find(asset => asset.id === id && asset.albumId === layout.album_id && allowedPhoto(asset)));
+  const ordered = photoIds.map(id => assets.find(asset => asset.id === id && asset.albumId === layout.album_id));
   if (photoIds.length !== count || new Set(photoIds).size !== count || ordered.some(asset => !asset)) throw unavailable();
   const overlay = await sharp(layout.artwork).resize({ width: 700, height: 700, fit: 'inside' }).ensureAlpha().png().toBuffer();
   const { data, info } = await sharp(overlay).raw().toBuffer({ resolveWithObject: true });
