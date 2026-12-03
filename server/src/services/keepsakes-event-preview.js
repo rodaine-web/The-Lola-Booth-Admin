@@ -1,3 +1,4 @@
+import {eventKeepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import { transparentOpenings } from '../../../shared/keepsakes-layout-openings.js';
 import sharp from 'sharp';
 import { query } from '../db/pool.js';
@@ -14,7 +15,7 @@ const allowedPhoto = asset => asset.merchandise_eligible && !asset.branded && ['
 const productsFor = group => group === 'shared-print' ? sharedPrintPreviewProducts : [group];
 
 export async function previewScope(token) {
-  if (process.env.APP_ENV !== 'staging') throw unavailable();
+  if (!eventKeepsakesEnabled()) throw unavailable();
   const { assets, albums, session } = await sessionAssets(token);
   const authorized = [];
   for (const albumId of new Set(assets.map(asset => asset.albumId))) {

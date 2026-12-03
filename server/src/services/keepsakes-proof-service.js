@@ -1,3 +1,4 @@
+import {eventKeepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import crypto from 'node:crypto';
 import {variableInsertProduct} from '../../../shared/keepsakes-core-catalogue.js';
 import {previewTemplateFor} from '../../../shared/keepsakes-preview-templates.js';
@@ -65,7 +66,7 @@ export async function keepsakesQuoteProof(type, token, quoteId, {itemIndex, side
   };
   await ensureCurrentAccess();
   if(item.eventDesign){
-    if(type!=='session'||process.env.APP_ENV!=='staging')throw unavailable();
+    if(type!=='session'||!eventKeepsakesEnabled())throw unavailable();
     const [{sampleImage,postcardSampleBack},{validateEventPaymentDesign},{previewScope}]=await Promise.all([
       import('./keepsakes-event-samples.js'),import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')
     ]);

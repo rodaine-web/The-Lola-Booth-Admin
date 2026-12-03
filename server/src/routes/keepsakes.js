@@ -1,3 +1,4 @@
+import {eventKeepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import * as eventFulfillment from '../services/keepsakes-event-fulfillment.js';
 import {eventTestOrders,saveEventTestOrder} from '../services/keepsakes-event-test-orders.js';
 import * as eventSamples from '../services/keepsakes-event-samples.js';
@@ -139,14 +140,18 @@ function eventLayoutParams(req) {
      (count!==undefined && ((!shared && !multiPhotoLayoutProducts.includes(product)) || (!/^[234]$/.test(count) && !(shared && count==='display'))))) throw new AppError('Unknown layout product.',404,'NOT_FOUND');
  return {albumId,variant,orientation,count};
 }
+function eventSampleAlbum(req){
+ if(eventKeepsakesEnabled())return id.parse(req.params.id);
+ return eventLayoutAlbum(req);
+}
 const samplePath='/albums/:id/event-samples';
 keepsakesAdminRouter.get('/albums/:id/event-test-orders',layoutWrite,wrap(r=>eventTestOrders(eventLayoutAlbum(r))));
-keepsakesAdminRouter.get(samplePath,layoutWrite,wrap(r=>eventSamples.adminSamples(eventLayoutAlbum(r))));
-keepsakesAdminRouter.post(samplePath+'/:product',layoutWrite,wrap(r=>eventSamples.addSample(eventLayoutAlbum(r),r.params.product,r.body)));
-keepsakesAdminRouter.patch(samplePath+'/:sampleId',layoutWrite,wrap(r=>eventSamples.editSample(eventLayoutAlbum(r),id.parse(r.params.sampleId),r.body)));
-keepsakesAdminRouter.delete(samplePath+'/:sampleId/:revision',layoutWrite,wrap(r=>eventSamples.removeSample(eventLayoutAlbum(r),id.parse(r.params.sampleId),id.parse(r.params.revision))));
+keepsakesAdminRouter.get(samplePath,layoutWrite,wrap(r=>eventSamples.adminSamples(eventSampleAlbum(r))));
+keepsakesAdminRouter.post(samplePath+'/:product',layoutWrite,wrap(r=>eventSamples.addSample(eventSampleAlbum(r),r.params.product,r.body)));
+keepsakesAdminRouter.patch(samplePath+'/:sampleId',layoutWrite,wrap(r=>eventSamples.editSample(eventSampleAlbum(r),id.parse(r.params.sampleId),r.body)));
+keepsakesAdminRouter.delete(samplePath+'/:sampleId/:revision',layoutWrite,wrap(r=>eventSamples.removeSample(eventSampleAlbum(r),id.parse(r.params.sampleId),id.parse(r.params.revision))));
 keepsakesAdminRouter.get(samplePath+'/:sampleId/image',layoutWrite,asyncHandler(async(req,res)=>{
- res.type('image/webp').send(await eventSamples.sampleImage(id.parse(req.params.sampleId),[eventLayoutAlbum(req)]));
+ res.type('image/webp').send(await eventSamples.sampleImage(id.parse(req.params.sampleId),[eventSampleAlbum(req)]));
 }));
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
  const {rows:layouts}=await query('SELECT variant, revision, approved_at FROM keepsakes_event_layouts WHERE album_id=$1',[eventLayoutAlbum(req)]);

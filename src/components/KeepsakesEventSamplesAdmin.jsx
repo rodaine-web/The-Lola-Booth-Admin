@@ -107,7 +107,7 @@ function EventTestOrders({base}){
   </article>)}
  </section>;
 }
-export default function KeepsakesEventSamplesAdmin({base}){
+export default function KeepsakesEventSamplesAdmin({base,showTestOrders=true}){
  const path=`${base}/event-samples`;
  const [samples,setSamples]=useState(null);
  const [error,setError]=useState('');
@@ -125,6 +125,6 @@ export default function KeepsakesEventSamplesAdmin({base}){
   {!samples&&!error&&<p role="status">Loading product samples…</p>}
   {samples&&order.map(product=><ProductSamples key={product} product={product} path={path}
    samples={samples.filter(sample=>sample.product===product)} updated={updated} removed={removed}/>)}
-  <EventTestOrders base={base}/>
+  {showTestOrders&&<EventTestOrders base={base}/>}
  </section>;
 }

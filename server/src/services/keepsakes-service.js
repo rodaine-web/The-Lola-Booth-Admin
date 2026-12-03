@@ -1,4 +1,4 @@
-import {keepsakesEnabled,keepsakesDiscoveryEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
+import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
 import {allocateKeepsakesDiscount,itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
 import {refundedOrderHold,remainingItemUnits} from '../../../shared/keepsakes-refunds.js';
@@ -115,8 +115,9 @@ export async function quoteKeepsakes(type,token,input){
   const assets=item.assetIds.map(id=>scope.assets.find(a=>a.id===id));
   if(assets.some(a=>!a||a.allowedProductIds&&!a.allowedProductIds.includes(product.id)))throw unavailable();
   if(new Set(item.assetIds).size!==item.assetIds.length)throw new AppError('Select each photo once per item.',422,'KEEPSAKES_ASSET_DUPLICATE');
+  if(product.provider==='LOB'&&keepsakesMode()==='LIVE'&&!item.eventDesign)throw unavailable();
   if(item.eventDesign){
-   if(type!=='session'||process.env.APP_ENV!=='staging'||keepsakesMode()!=='TEST'||!['IN_HOUSE','LOB'].includes(product.provider))throw unavailable();
+   if(type!=='session'||!eventKeepsakesEnabled()||!['IN_HOUSE','LOB'].includes(product.provider))throw unavailable();
    const [{validateEventPaymentDesign},{previewScope}]=await Promise.all([import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')]);
    const {assets:eligible}=await previewScope(token);
    item.eventDesign=await validateEventPaymentDesign(item.eventDesign,product.catalogue_key,item.assetIds,eligible);
@@ -254,7 +255,7 @@ export async function checkoutKeepsakes(type,token,quoteId,{proofReviewed=false,
     const p=products.find(p=>p.id===i.product.id),digital=i.product.provider==='DIGITAL_EDIT';
     if(!settings.enabled||!p||p.retail_cents!==i.product.retailCents||new Date(p.updated_at).toISOString()!==new Date(i.product.configurationVersion).toISOString()||JSON.stringify(p.variants.find(v=>v.id===i.variant.id))!==JSON.stringify(i.variant)||i.assets.some(a=>!scope.assets.some(s=>s.id===a.id&&s.checksum===a.checksum&&s.allowedProductIds.includes(p.id)&&(digital?s.digital_eligible:s.merchandise_eligible))))throw new AppError('Your product configuration or photo permissions changed. Refresh the cart.',409,'KEEPSAKES_QUOTE_CHANGED');
     if(i.eventDesign){
-     if(process.env.APP_ENV!=='staging'||keepsakesMode()!=='TEST')throw unavailable();
+     if(!eventKeepsakesEnabled())throw unavailable();
      const [{validateEventPaymentDesign},{previewScope}]=await Promise.all([import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')]);
      const {assets:eligible}=await previewScope(token);
      await validateEventPaymentDesign(i.eventDesign,p.catalogue_key,i.assets.map(asset=>asset.id),eligible,{lock:true});
@@ -349,9 +350,9 @@ export async function handleKeepsakesStripeEvent(event){
     if(['CANCELLED','REFUNDED','REFUND_PENDING'].includes(row.status))throw new AppError('Payment requires reconciliation for this closed order.',409,'KEEPSAKES_PAYMENT_REVIEW');
     const eventDesignOrder=row.snapshot.items.some(item=>item.eventDesign);
     if(eventDesignOrder){
-     if(row.mode!=='TEST'||process.env.APP_ENV!=='staging')throw unavailable();
+     if(row.mode!==keepsakesMode())throw unavailable();
      await query("UPDATE keepsakes_orders SET status='REQUIRES_REVIEW',stripe_payment_intent=$2,paid_at=now(),last_error=$3,updated_at=now() WHERE id=$1",
-      [row.id,object.payment_intent,'Test payment confirmed. Event design order held for artwork review.']);
+      [row.id,object.payment_intent,'Event design order held for artwork review.']);
      await query('INSERT INTO keepsakes_events(order_id,action,provider_event_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[row.id,event.type,event.id]);
      return;
     }

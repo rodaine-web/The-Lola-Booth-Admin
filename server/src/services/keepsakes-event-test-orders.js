@@ -1,3 +1,4 @@
+import {eventKeepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {keepsakesAddress} from '../../../shared/keepsakes.js';
@@ -37,7 +38,7 @@ export function orderedEventCaptures(sample,captureIds,assets){
 }
 
 export async function validateEventPaymentDesign(reference,productKey,captureIds,assets,{lock=false}={}){
- if(process.env.APP_ENV!=='staging')throw selectionChanged();
+ if(!eventKeepsakesEnabled())throw selectionChanged();
  const {rows:[design]}=await query(`SELECT id,revision,album_id,product,orientation,photo_count,label
   FROM keepsakes_event_samples WHERE id=$1 AND revision=$2 AND product=$3 AND enabled${lock?' FOR SHARE':''}`,
   [reference.id,reference.revision,productKey]);
@@ -47,6 +48,7 @@ export async function validateEventPaymentDesign(reference,productKey,captureIds
 }
 
 export async function saveEventTestOrder(token,raw){
+ if(process.env.APP_ENV!=='staging')throw selectionChanged();
  const input=request.parse(raw);
  const {assets,session}=await previewScope(token);
  const requestHash=createHash('sha256').update(JSON.stringify(input.items)).digest('hex');

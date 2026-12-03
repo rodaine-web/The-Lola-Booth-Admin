@@ -1,3 +1,4 @@
+import {eventKeepsakesLiveEnabled} from '../../../shared/keepsakes-environment.js';
 import {keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {sizedInsertVariant} from '../../../shared/keepsakes-print-policy.js';
 import {startingBookPrice} from '../../../shared/keepsakes-books.js';
@@ -13,7 +14,7 @@ export async function keepsakesCoreCatalogue({admin=false}={}){
  const rows=(await query('SELECT * FROM keepsakes_products WHERE catalogue_key IS NOT NULL AND retired_at IS NULL')).rows;
  const settings=(await query("SELECT entity_key,payload->>'value' AS value FROM website_channel_records WHERE channel=$2 AND cms_type='settings' AND status='PUBLISHED' AND entity_key=ANY($1::text[])",[['contact_email','phone','service_area','instagram_url','tiktok_url','copyright_text'],process.env.APP_ENV==='production'?'PUBLIC':'STAGING'])).rows;
  const variants=(await query("SELECT * FROM keepsakes_book_variants WHERE audience='GUEST'")).rows;
- return {products:coreCatalogueView(rows).map(p=>({...p,available:p.available&&keepsakesProviderAllowed(p.route),...(admin?{operationalConfig:rows.find(r=>r.id===p.productId)?.operational_config||{},taxCode:rows.find(r=>r.id===p.productId)?.tax_code||''}:{})})).map(p=>p.key==='photo-book'?{...p,retailCents:null,startingCents:startingBookPrice(variants)}:p),branding:Object.fromEntries(settings.map(r=>[r.entity_key,r.value]))};
+ return {eventKeepsakesLive:eventKeepsakesLiveEnabled(),products:coreCatalogueView(rows).map(p=>({...p,available:p.available&&keepsakesProviderAllowed(p.route),...(admin?{operationalConfig:rows.find(r=>r.id===p.productId)?.operational_config||{},taxCode:rows.find(r=>r.id===p.productId)?.tax_code||''}:{})})).map(p=>p.key==='photo-book'?{...p,retailCents:null,startingCents:startingBookPrice(variants)}:p),branding:Object.fromEntries(settings.map(r=>[r.entity_key,r.value]))};
 }
 export async function saveCoreCataloguePrice(key,input,user){
  assertKeepsakesManager(user);

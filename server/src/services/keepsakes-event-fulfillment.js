@@ -1,3 +1,4 @@
+import {eventKeepsakesEnabled,keepsakesMode} from '../../../shared/keepsakes-environment.js';
 import {createHash} from 'node:crypto';
 import sharp from 'sharp';
 import {z} from 'zod';
@@ -13,18 +14,18 @@ import {renderEventPostcardBack} from './keepsakes-event-samples.js';
 import {validatePostcardProof} from './keepsakes-postcard-proof-service.js';
 import {syncKeepsakesOrder} from './keepsakes-lifecycle-service.js';
 
-const unavailable=()=>new AppError('This staging fulfillment order is unavailable.',404,'EVENT_FULFILLMENT_UNAVAILABLE');
+const unavailable=()=>new AppError('This event fulfillment order is unavailable.',404,'EVENT_FULFILLMENT_UNAVAILABLE');
 const conflict=message=>new AppError(message,409,'EVENT_FULFILLMENT_REVIEW');
 const fileInput=z.object({image:z.string().max(12_000_000).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).strict();
 const releaseInput=z.object({confirmed:z.literal(true),revisions:z.array(z.uuid()).min(1).max(30)}).strict();
 function authorize(user){
  assertKeepsakes();
  assertKeepsakesManager(user);
- if(process.env.APP_ENV!=='staging')throw unavailable();
+ if(!eventKeepsakesEnabled())throw unavailable();
 }
 async function heldOrder(id){
- const {rows:[order]}=await query("SELECT * FROM keepsakes_orders WHERE id=$1 AND mode='TEST' AND paid_at IS NOT NULL AND refunded_cents=0 FOR UPDATE",[id]);
- if(!order||order.status!=='REQUIRES_REVIEW'||order.last_error!=='Test payment confirmed. Event design order held for artwork review.'||
+ const {rows:[order]}=await query("SELECT * FROM keepsakes_orders WHERE id=$1 AND mode=$2 AND paid_at IS NOT NULL AND refunded_cents=0 FOR UPDATE",[id,keepsakesMode()]);
+ if(!order||order.status!=='REQUIRES_REVIEW'||!['Event design order held for artwork review.','Test payment confirmed. Event design order held for artwork review.'].includes(order.last_error)||
   !order.snapshot.items.length||!order.snapshot.items.every(item=>item.eventDesign&&['IN_HOUSE','LOB'].includes(item.product.provider)))throw unavailable();
  return order;
 }
@@ -69,14 +70,14 @@ export async function saveEventFront(id,index,raw,user){
 export async function getEventFront(id,index,user){
  authorize(user);
  const {rows:[row]}=await query(`SELECT f.artwork FROM keepsakes_event_fulfillment_fronts f JOIN keepsakes_orders o ON o.id=f.order_id
-  WHERE f.order_id=$1 AND f.item_index=$2 AND o.mode='TEST' AND o.paid_at IS NOT NULL AND o.refunded_cents=0
-   AND o.status NOT IN('CANCELLED','REFUNDED','REFUND_PENDING')`,[id,index]);
+  WHERE f.order_id=$1 AND f.item_index=$2 AND o.mode=$3 AND o.paid_at IS NOT NULL AND o.refunded_cents=0
+   AND o.status NOT IN('CANCELLED','REFUNDED','REFUND_PENDING')`,[id,index,keepsakesMode()]);
  if(!row)throw unavailable();
  return row.artwork;
 }
 export async function eventCapture(id,index,position,user){
  authorize(user);
- const {rows:[row]}=await query("SELECT snapshot FROM keepsakes_orders WHERE id=$1 AND mode='TEST' AND paid_at IS NOT NULL AND refunded_cents=0 AND status NOT IN('CANCELLED','REFUNDED','REFUND_PENDING')",[id]);
+ const {rows:[row]}=await query("SELECT snapshot FROM keepsakes_orders WHERE id=$1 AND mode=$2 AND paid_at IS NOT NULL AND refunded_cents=0 AND status NOT IN('CANCELLED','REFUNDED','REFUND_PENDING')",[id,keepsakesMode()]);
  const item=row?.snapshot.items[index],asset=item?.eventDesign&&item.assets[position];
  if(!asset)throw unavailable();
  const {rows:[source]}=await query("SELECT * FROM gallery_media WHERE id=$1 AND album_id=$2 AND checksum=$3 AND status<>'ARCHIVED'",[asset.mediaId,item.eventDesign.album_id,asset.checksum]);
@@ -110,7 +111,7 @@ export async function releaseEventOrder(id,raw,user){
   for(const [index,item] of items.entries()){
    const front=fronts[index].artwork;
    if(item.product.provider==='LOB'){
-    if(process.env.LOB_STAGING_TEST_ENABLED!=='true'||!process.env.LOB_TEST_API_KEY?.startsWith('test_'))throw conflict('Lob test mailing is unavailable in staging.');
+    if(keepsakesMode()==='TEST'&&(process.env.LOB_STAGING_TEST_ENABLED!=='true'||!process.env.LOB_TEST_API_KEY?.startsWith('test_')))throw conflict('Lob test mailing is unavailable in staging.');
     const backs=[];
     for(const [recipientIndex,recipient] of item.recipients.entries()){
      const back=await renderEventPostcardBack(item.eventDesign.album_id,{message:recipient.message,messageFont:recipient.messageFont,
