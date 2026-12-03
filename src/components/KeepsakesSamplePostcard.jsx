@@ -3,6 +3,8 @@ import {AddressFields} from './KeepsakesRetail.jsx';
 import {POSTCARD_COLORS,POSTCARD_EDITOR_FONTS,DEFAULT_MESSAGE_FONT,DEFAULT_MESSAGE_COLOR} from '../../shared/postcard-message-styles.js';
 import {keepsakesAddress} from '../../shared/keepsakes.js';
 
+const MESSAGE_LIMIT = 600;
+
 export default function KeepsakesSamplePostcard({sampleId,retailImage,onBack,onAdd}){
  const [design,setDesign]=useState({message:'',messageFont:DEFAULT_MESSAGE_FONT,messageColor:DEFAULT_MESSAGE_COLOR});
  const [proof,setProof]=useState(null);
@@ -34,10 +36,13 @@ export default function KeepsakesSamplePostcard({sampleId,retailImage,onBack,onA
  }
  return <>
   <h4>Postcard back</h4>
-  {current?.src?<img className="shop-postcard-proof" src={current.src} alt="Configured postcard back with your message"/>:
+  <div className="event-postcard-sheet">
+   {current?.src?<img src={current.src} alt="Configured postcard back with your message"/>:
    <p role={current?.error?'alert':'status'}>{current?.error||'Preparing your postcard back…'}</p>}
+  </div>
   {step==='design'?<>
-   <label>Message<textarea value={design.message} maxLength={600} onChange={e=>setDesign({...design,message:e.target.value})}/></label>
+   <label>Message<textarea value={design.message} maxLength={MESSAGE_LIMIT} aria-describedby="event-postcard-message-limit" onChange={e=>setDesign({...design,message:e.target.value})}/></label>
+   <small id="event-postcard-message-limit">{design.message.length} / {MESSAGE_LIMIT} characters</small>
    <label>Font<select value={design.messageFont} onChange={e=>setDesign({...design,messageFont:e.target.value})}>
     {POSTCARD_EDITOR_FONTS.map(font=><option key={font.id} value={font.id}>{font.label}</option>)}
    </select></label>
@@ -51,7 +56,7 @@ export default function KeepsakesSamplePostcard({sampleId,retailImage,onBack,onA
     const count=Number(e.target.value);setQuantity(count);
     setRecipients(rows=>Array.from({length:Math.max(rows.length,count)},(_,i)=>rows[i]||{}));
    }}>{Array.from({length:20},(_,i)=><option key={i+1}>{i+1}</option>)}</select></label>
-   <AddressFields value={sender} onChange={setSender} label="Return address"/>
+   <AddressFields value={sender} onChange={setSender} label="Sender's address"/>
    {recipients.slice(0,quantity).map((address,index)=><AddressFields key={index} value={address} label={`Recipient ${index+1}`}
     onChange={next=>setRecipients(rows=>rows.map((row,i)=>i===index?next:row))}/>)}
    {error&&<p role="alert">{error}</p>}
