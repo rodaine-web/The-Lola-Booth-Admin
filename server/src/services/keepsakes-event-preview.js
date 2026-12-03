@@ -22,10 +22,10 @@ export async function eventLayoutOptions(token) {
   const ids = [...new Set(assets.filter(allowedPhoto).map(asset => asset.albumId))];
   const { rows } = await query(`SELECT album_id, variant, revision FROM keepsakes_event_layouts
     WHERE album_id=ANY($1::uuid[]) AND approved_at IS NOT NULL
-      AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?$'
+      AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?(~[0-9a-f]{32})?$'
     ORDER BY variant`, [ids]);
   return { options: rows.flatMap(row => {
-    const [group, orientation = 'square', slots = '1'] = row.variant.split(':');
+    const [group, orientation = 'square', slots = '1'] = row.variant.split('~')[0].split(':');
     const photos = assets.filter(asset => asset.albumId === row.album_id && allowedPhoto(asset));
     const count = Number(slots);
     if (photos.length < count) return [];
@@ -41,14 +41,14 @@ async function findLayout(token, revision) {
   const albumIds = [...new Set(assets.filter(allowedPhoto).map(asset => asset.albumId))];
   const { rows:[layout] } = await query(`SELECT album_id, variant, artwork FROM keepsakes_event_layouts
      WHERE revision=$1 AND album_id=ANY($2::uuid[]) AND approved_at IS NOT NULL
-       AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?$'`, [revision, albumIds]);
+       AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?(~[0-9a-f]{32})?$'`, [revision, albumIds]);
   if (!layout) throw unavailable();
   return { layout, assets };
 }
 
 export async function eventLayoutPreview(token, revision, photoIds) {
   const { layout, assets } = await findLayout(token, revision);
-  const count = Number(layout.variant.split(':')[2] || 1);
+  const count = Number(layout.variant.split('~')[0].split(':')[2] || 1);
   const ordered = photoIds.map(id => assets.find(asset => asset.id === id && asset.albumId === layout.album_id && allowedPhoto(asset)));
   if (photoIds.length !== count || new Set(photoIds).size !== count || ordered.some(asset => !asset)) throw unavailable();
   const overlay = await sharp(layout.artwork).resize({ width: 700, height: 700, fit: 'inside' }).ensureAlpha().png().toBuffer();

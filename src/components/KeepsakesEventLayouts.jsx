@@ -55,7 +55,7 @@ function variantKey(group, orientation, count) {
 }
 
 function layoutLabel(variant) {
-  const [, orientation = 'square', count = '1'] = variant.split(':');
+  const [, orientation = 'square', count = '1'] = variant.split('~')[0].split(':');
   const format = orientation === 'portrait' ? 'Portrait' : orientation === 'landscape' ? 'Landscape' : 'Square';
   return count === 'display' ? `${format} · Finished artwork` : `${format} · ${count} photo${count === '1' ? '' : 's'}`;
 }
@@ -65,8 +65,6 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
   const [pending, setPending] = useState([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const keys = pending.map(item => variantKey(group, item.orientation, item.count));
-  const duplicate = new Set(keys).size !== keys.length;
 
   async function choose(files) {
     setBusy(true);
@@ -75,7 +73,7 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
     const rejected = [];
     for (const file of files) {
       try {
-        if (file.size > 6_250_000 || !/\.png$/i.test(file.name)) throw new Error();
+        if (file.size > 9_000_000 || !/\.png$/i.test(file.name)) throw new Error();
         const bitmap = await createImageBitmap(file);
         const { width, height } = bitmap;
         let count = '1';
@@ -96,23 +94,27 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
           bitmap.close();
         }
         const orientation = width === height ? 'square' : width > height ? 'landscape' : 'portrait';
-        items.push({ file, orientation, count });
+        const base = variantKey(group, orientation, count);
+        const bytes = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+        const fingerprint = Array.from(new Uint8Array(bytes).slice(0,16), byte => byte.toString(16).padStart(2,'0')).join('');
+        const variant = `${base}~${fingerprint}`;
+        if (!items.some(item => item.variant === variant)) items.push({ file, orientation, variant });
       } catch {
         rejected.push(file.name);
       }
     }
     setPending(items);
-    if (rejected.length) setMessage(`Choose ${shared ? 'portrait or landscape ' : ''}PNGs under 6.25 MB and up to 16 megapixels. Skipped ${rejected.join(', ')}.`);
+    if (rejected.length) setMessage(`Choose ${shared ? 'portrait or landscape ' : ''}PNGs under 9 MB and up to 16 megapixels. Skipped ${rejected.join(', ')}.`);
     setBusy(false);
   }
 
   async function upload(event) {
     event.preventDefault();
-    if (duplicate) return;
     setBusy(true);
     const failed = [];
     for (const item of pending) {
-      const variant = variantKey(group, item.orientation, item.count);
+      const { variant } = item;
+      if (layouts[variant]?.approved_at) continue;
       try {
         const { layout } = await api.put(`${path}/${encodeURIComponent(variant)}`, {
           png: await encodePng(item.file), revision: layouts[variant]?.revision ?? null
@@ -140,15 +142,14 @@ function LayoutUploads({ group, path, layouts, onSaved }) {
         }}/></label>
       {pending.map((item, index) => <div key={index}>
         <span>{item.file.name} · {item.orientation}</span>
-        {item.count && layouts[keys[index]] && <span> · Replaces saved PNG</span>}
+        {layouts[item.variant]?.approved_at && <span> · Already saved</span>}
         <button type="button" disabled={busy} onClick={() => setPending(current => current.filter((_, position) => position !== index))}>Remove file</button>
         {item.error && <p role="alert">{item.error}</p>}
       </div>)}
-      {duplicate && <p role="alert">Remove duplicate files for the same layout option before uploading.</p>}
-      {pending.length > 0 && <button disabled={busy || duplicate}>Upload {pending.length} PNGs</button>}
+      {pending.length > 0 && <button disabled={busy}>Upload {pending.length} PNGs</button>}
       {message && <p role="status">{message}</p>}
     </form>
-    {Object.values(layouts).filter(layout => layout.variant.split(':')[0] === group).map(layout =>
+    {Object.values(layouts).filter(layout => layout.variant.split('~')[0].split(':')[0] === group).map(layout =>
       <SavedLayout key={layout.variant} layout={layout} path={path} onSaved={onSaved}/>)}
   </fieldset>;
 }
@@ -203,7 +204,7 @@ function useArtwork(path, rows) {
 
 function EventProductPreviews({ path, layouts }) {
   const rows = Object.values(layouts).filter(layout => layout.approved_at &&
-    ['keychain','magnet',sharedPrintLayoutProduct].includes(layout.variant.split(':')[0]));
+    ['keychain','magnet',sharedPrintLayoutProduct].includes(layout.variant.split('~')[0].split(':')[0]));
   const images = useArtwork(path, rows);
   return <section aria-label="Product previews">
     <h3>Product previews</h3>
@@ -211,7 +212,7 @@ function EventProductPreviews({ path, layouts }) {
     <div className="event-layout-preview-grid">
       {['keychain','magnet',...sharedPrintPreviewProducts].map(key => {
         const group = sharedPrintPreviewProducts.includes(key) ? sharedPrintLayoutProduct : key;
-        const options = rows.filter(row => row.variant.split(':')[0] === group);
+        const options = rows.filter(row => row.variant.split('~')[0].split(':')[0] === group);
         const product = keepsakesCoreProduct(key);
         return options.length > 0 && product && <EventProductCard key={key} product={product} options={options} images={images}/>;
       })}
@@ -228,7 +229,7 @@ function EventProductCard({ product, options, images }) {
     <h4>{product.title}</h4>
     {options.length === 1 ? <p>{layoutLabel(option.variant)}</p> :
       <label>Layout <select value={option.variant} onChange={event => setSelected(event.target.value)}>
-        {options.map(item => <option key={item.variant} value={item.variant}>{layoutLabel(item.variant)}</option>)}
+        {options.map((item,index) => <option key={item.variant} value={item.variant}>{layoutLabel(item.variant)} · Design {index+1}</option>)}
       </select></label>}
     {artwork?.src ? <CoreKeepsakePreview product={product} artworkUrl={artwork.src}/> :
       <p role={artwork?.error ? 'alert' : 'status'}>{artwork?.error || 'Loading artwork…'}</p>}
