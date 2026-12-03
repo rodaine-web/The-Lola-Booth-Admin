@@ -11,9 +11,10 @@ export default function CoreKeepsakePreview({product,asset,strip,second,assets=[
  const inHouseLayout=['keychain','magnet','framed-photo','jacketed-print','acrylic-display'].includes(product.key)&&!!variant?.printSpec;
  const illustrativeSrc=digital?`/brand/keepsakes-digital/${product.key}.svg`:marketing?.src;
  useEffect(()=>{let active=true;if(digital||illustrative||back){setState('ready');return;}setState('loading');if(!asset&&!artworkUrl){setState('unavailable');return;}
-  Promise.all([base&&!inHouseLayout?load(base.srcSet.split(',').at(-1).trim().split(' ')[0]):null,...(artworkUrl?[load(artworkUrl)]:sources.map(a=>context.loadPhoto(a).then(load)))]).then(([background,...photos])=>{
+  Promise.all([base&&!inHouseLayout&&!artworkUrl?load(base.srcSet.split(',').at(-1).trim().split(' ')[0]):null,...(artworkUrl?[load(artworkUrl)]:sources.map(a=>context.loadPhoto(a).then(load)))]).then(([background,...photos])=>{
    if(!active||!ref.current)return;const canvas=ref.current,c=canvas.getContext('2d');c.setTransform(canvas.width/1254,0,0,canvas.height/1254,0,0);c.clearRect(0,0,1254,1254);c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';
-   if(inHouseLayout)drawInHousePreview(c,printTexture(photos[0],variant.printSpec,crop),product.key);
+   if(artworkUrl)drawInHousePreview(c,photos[0],product.key);
+   else if(inHouseLayout)drawInHousePreview(c,printTexture(photos[0],variant.printSpec,crop),product.key);
    else if(background&&template){c.drawImage(background,0,0,1254,1254);template.quads.forEach((quad,i)=>{const picture=photos[i]||(!template.multiple?photos[0]:null);if(picture)drawPersonalizedSurface(c,picture,quad,template,crop);else{c.save();c.beginPath();quad.forEach((p,n)=>n?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle='#fffdf9';c.fill();c.restore();}});}
    else if(product.key==='metal-print'){c.fillStyle='#f3ede3';c.fillRect(0,0,1254,1254);c.shadowColor='#302a2260';c.shadowBlur=28;c.shadowOffsetY=22;c.fillStyle='#9a9d9e';c.fillRect(224,205,820,865);c.shadowColor='transparent';c.drawImage(printTexture(photos[0],{widthPx:800,heightPx:840},crop),232,213,804,849);const g=c.createLinearGradient(232,213,1036,1062);g.addColorStop(0,'#ffffff40');g.addColorStop(.6,'#ffffff00');g.addColorStop(1,'#ffffff24');c.fillStyle=g;c.fillRect(232,213,804,849);}
    else{setState('unavailable');return;}setState('ready');
