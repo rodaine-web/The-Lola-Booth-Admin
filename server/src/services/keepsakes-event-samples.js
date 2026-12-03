@@ -47,8 +47,8 @@ export async function removeSample(albumId,id,revision) {
  if (!(await query('DELETE FROM keepsakes_event_samples WHERE album_id=$1 AND id=$2 AND revision=$3',[albumId,id,revision])).rowCount) throw missing();
  return {removed:true};
 }
-export async function sampleImage(id,albumIds,customer=false) {
- const {rows:[sample]}=await query('SELECT artwork FROM keepsakes_event_samples WHERE id=$1 AND album_id=ANY($2::uuid[]) AND (NOT $3 OR enabled)',[id,albumIds,customer]);
+export async function sampleImage(id,albumIds,customer=false,revision=null) {
+ const {rows:[sample]}=await query('SELECT artwork FROM keepsakes_event_samples WHERE id=$1 AND album_id=ANY($2::uuid[]) AND (NOT $3 OR enabled) AND ($4::uuid IS NULL OR revision=$4)',[id,albumIds,customer,revision]);
  if(!sample)throw missing();
  return sample.artwork;
 }
@@ -64,10 +64,10 @@ export async function customerSampleImage(token,id) {
  return sampleImage(id,[...new Set(assets.map(asset=>asset.albumId))],true);
 }
 
-export async function postcardSampleBack(token,id,design) {
+export async function postcardSampleBack(token,id,design,revision=null) {
  const {assets}=await previewScope(token);
  const albumIds=[...new Set(assets.map(asset=>asset.albumId))];
- const {rows:[sample]}=await query("SELECT album_id FROM keepsakes_event_samples WHERE id=$1 AND album_id=ANY($2::uuid[]) AND product='postcard' AND enabled",[id,albumIds]);
+ const {rows:[sample]}=await query("SELECT album_id FROM keepsakes_event_samples WHERE id=$1 AND album_id=ANY($2::uuid[]) AND product='postcard' AND enabled AND ($3::uuid IS NULL OR revision=$3)",[id,albumIds,revision]);
  if(!sample)throw missing();
  const {renderKeepsakesPostcardBack}=await import('./keepsakes-lob.js');
  const {rows:[back]}=await query("SELECT id FROM gallery_postcard_back_artworks WHERE album_id=$1 AND status='APPROVED' ORDER BY version DESC LIMIT 1",[sample.album_id]);
