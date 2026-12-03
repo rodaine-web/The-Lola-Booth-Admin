@@ -15,7 +15,7 @@ const productsFor = group => group === 'shared-print' ? sharedPrintPreviewProduc
 
 export async function previewScope(token) {
   if (process.env.APP_ENV !== 'staging') throw unavailable();
-  const { assets, albums } = await sessionAssets(token);
+  const { assets, albums, session } = await sessionAssets(token);
   const authorized = [];
   for (const albumId of new Set(assets.map(asset => asset.albumId))) {
     const settings = await keepsakesSettings(albumId);
@@ -27,7 +27,7 @@ export async function previewScope(token) {
       (settings.brandedMerchandise && asset.kind === 'COMPOSITE' && asset.merchandise_eligible &&
         !originalSessions.has(asset.session_id || asset.id))));
   }
-  return { assets: authorized, albums };
+  return { assets: authorized, albums, session };
 
 }
 

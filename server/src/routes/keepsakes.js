@@ -1,3 +1,4 @@
+import {eventTestOrders,saveEventTestOrder} from '../services/keepsakes-event-test-orders.js';
 import * as eventSamples from '../services/keepsakes-event-samples.js';
 import * as eventPreview from '../services/keepsakes-event-preview.js';
 import {pipeline} from 'node:stream/promises';
@@ -64,6 +65,7 @@ keepsakesPublicRouter.post('/photos/redeem',photoLookupLimit,wrap(r=>photoAccess
 keepsakesPublicRouter.post('/photos/link',photoLookupLimit,wrap(r=>photoAccess.directPhotoAccess(z.enum(['photo','p','a']).parse(r.body.type),z.string().max(100).parse(r.body.token))));
 keepsakesPublicRouter.post('/photos/handoff',wrap(r=>{const input=z.object({selected:z.array(id).min(1).max(1000),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.createPhotoHandoff(photoBearer(r),input.selected,input.target);}));
 keepsakesPublicRouter.post('/photos/handoff/redeem',photoLookupLimit,wrap(r=>{const input=z.object({code:z.string().max(100),target:z.enum(['SHOP','GALLERY'])}).strict().parse(r.body);return photoAccess.redeemPhotoHandoff(input.code,input.target);}));
+keepsakesPublicRouter.post('/photos/commerce/event-test-orders',rateLimit({windowMs:60000,limit:8,standardHeaders:true,legacyHeaders:false}),wrap(r=>saveEventTestOrder(photoBearer(r),r.body)));
 keepsakesPublicRouter.get('/photos/commerce/event-samples',wrap(r=>eventSamples.customerSamples(photoBearer(r))));
 keepsakesPublicRouter.get('/photos/commerce/event-samples/:id/image',asyncHandler(async(req,res)=>{
  res.type('image/webp').send(await eventSamples.customerSampleImage(photoBearer(req),id.parse(req.params.id)));
@@ -137,6 +139,7 @@ function eventLayoutParams(req) {
  return {albumId,variant,orientation,count};
 }
 const samplePath='/albums/:id/event-samples';
+keepsakesAdminRouter.get('/albums/:id/event-test-orders',layoutWrite,wrap(r=>eventTestOrders(eventLayoutAlbum(r))));
 keepsakesAdminRouter.get(samplePath,layoutWrite,wrap(r=>eventSamples.adminSamples(eventLayoutAlbum(r))));
 keepsakesAdminRouter.post(samplePath+'/:product',layoutWrite,wrap(r=>eventSamples.addSample(eventLayoutAlbum(r),r.params.product,r.body)));
 keepsakesAdminRouter.patch(samplePath+'/:sampleId',layoutWrite,wrap(r=>eventSamples.editSample(eventLayoutAlbum(r),id.parse(r.params.sampleId),r.body)));

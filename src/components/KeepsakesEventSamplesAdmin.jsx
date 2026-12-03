@@ -85,6 +85,28 @@ function ProductSamples({product,samples,path,updated,removed}){
   <div className="event-sample-grid">{samples.map(sample=><SampleRow key={sample.id} sample={sample} path={path} updated={updated} removed={removed}/>)}</div>
  </section>;
 }
+function EventTestOrders({base}){
+ const [result,setResult]=useState(null);
+ const [error,setError]=useState('');
+ async function load(){
+  setError('');
+  try{setResult((await api.get(`${base}/event-test-orders`)).orders);}
+  catch(error){setError(error.message);}
+ }
+ return <section className="panel">
+  <h3>Staging test orders</h3>
+  <button type="button" onClick={load}>Load test orders</button>
+  {error&&<p role="alert">{error}</p>}
+  {result?.length===0&&<p>No test orders for this event.</p>}
+  {result?.map(order=><article key={order.id}>
+   <h4>Order {order.id}</h4>
+   <ul>{order.items.map(({design,captures},index)=><li key={index}>
+    {layoutProducts[design.product]} · {design.orientation} · {design.label||`Design ${design.id}`}
+    <ol>{captures.map(capture=><li key={capture.id}>{capture.label||'Capture'} · {capture.mediaId||capture.id}</li>)}</ol>
+   </li>)}</ul>
+  </article>)}
+ </section>;
+}
 export default function KeepsakesEventSamplesAdmin({base}){
  const path=`${base}/event-samples`;
  const [samples,setSamples]=useState(null);
@@ -103,5 +125,6 @@ export default function KeepsakesEventSamplesAdmin({base}){
   {!samples&&!error&&<p role="status">Loading product samples…</p>}
   {samples&&order.map(product=><ProductSamples key={product} product={product} path={path}
    samples={samples.filter(sample=>sample.product===product)} updated={updated} removed={removed}/>)}
+  <EventTestOrders base={base}/>
  </section>;
 }
