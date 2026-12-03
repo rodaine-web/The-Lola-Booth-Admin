@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx';
 import CoreKeepsakePreview from './CoreKeepsakePreview.jsx';
+import {demoExamples} from './keepsakes-demo-examples.js';
 import './keepsakes-event-shop.css';
 
 const label = option => (option.count === 0 ? `${option.orientation === 'landscape' ? 'Landscape' : 'Portrait'} · Finished design` : (option.orientation === 'portrait' ? 'Portrait' :
@@ -39,6 +40,17 @@ function EventCardPreview({ product, option, retailImage }) {
   </p>;
 }
 
+function DemoProductCardImage({ product }) {
+  const example = demoExamples[product.key];
+  const [x,y,width,height] = example.bounds;
+  return <div className="event-demo-example" style={{aspectRatio:example.ratio,
+     width:`${Math.min(100, example.ratio * 100)}%`}}>
+    <img src={`/brand/keepsakes-demo/${product.key}.webp`} alt={`${product.title} product example`}
+      loading="lazy" style={{left:`${-100*x/width}%`,top:`${-100*y/height}%`,
+        width:`${100/width}%`,height:`${100/height}%`}}/>
+  </div>;
+}
+
 function ProductOptions({ product, options, preferredOrientation, retailImage, start }) {
   const [format, setFormat] = useState({});
   const counts = [...new Set(options.map(option => option.count).filter(Boolean))].sort((a,b) => b-a);
@@ -50,7 +62,10 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
   const choice = designs.find(option => option.id === format.design) || designs[0];
   if (!choice) return null;
   return <article className="shop-product event-keepsake-card">
-    <div className="event-keepsake-visual"><EventCardPreview product={product} option={choice} retailImage={retailImage}/></div>
+    <div className="event-keepsake-visual">
+      {demoExamples[product.key]?.orientation === choice.orientation ? <DemoProductCardImage product={product}/> :
+        <EventCardPreview product={product} option={choice} retailImage={retailImage}/>}
+    </div>
     <div className="event-keepsake-body">
       <h3>{product.title}</h3>
       {product.description && <p>{product.description}</p>}
@@ -115,7 +130,12 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
   const previewPath = option
     ? `event-layouts/${option.id}/preview` : '';
   const proof = usePreview(previewPath, { photoIds: selections }, retailImage);
-  const back = usePreview(option && product?.key === 'postcard' ? `event-layouts/${option.id}/postcard-back` : '', null, retailImage);
+  const postcardChoices = option && product?.key === 'postcard'
+    ? options.filter(item => item.albumId === option.albumId && item.count === option.count && item.products.includes('postcard')) : [];
+  const postcardOrientations = [...new Set(postcardChoices.map(item => item.orientation))];
+  const backLayout = option && product?.key === 'postcard'
+    ? options.find(item => item.albumId === option.albumId && item.products.includes('postcard')) : null;
+  const back = usePreview(backLayout ? `event-layouts/${backLayout.id}/postcard-back` : '', null, retailImage);
 
   function start(productKey, next) {
     setChosen({ productKey, layoutId: next.id });
@@ -148,6 +168,13 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
     })}
     {product && option && <section ref={configuration} tabIndex={-1} className="event-keepsake-config" aria-label="Personalize your keepsake">
       <h3>{product.title} · {label(option)}</h3>
+      {postcardOrientations.length > 1 && <label>Front orientation <select value={option.orientation}
+        onChange={event => {
+          const next = postcardChoices.find(item => item.orientation === event.target.value);
+          if (next) setChosen({ productKey:product.key, layoutId:next.id });
+        }}>
+        {postcardOrientations.map(value => <option value={value} key={value}>{orientationLabel(value)}</option>)}
+      </select></label>}
       {!option.count ? <p>This finished design is available to preview.</p> :
         option.photoIds.length < option.count ? <p>This layout needs {option.count} photos. This link provides {option.photoIds.length}.</p> :
           <p>Choose {option.count === 1 ? 'a photo' : `${option.count} photos in the order you want them placed`}.</p>}
