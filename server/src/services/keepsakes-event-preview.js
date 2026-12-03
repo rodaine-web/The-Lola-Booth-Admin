@@ -38,13 +38,12 @@ export async function eventLayoutOptions(token) {
   const ids = [...new Set(assets.map(asset => asset.albumId))];
   const { rows } = await query(`SELECT album_id, variant, revision FROM keepsakes_event_layouts
     WHERE album_id=ANY($1::uuid[]) AND approved_at IS NOT NULL
-      AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?(~[0-9a-f]{32})?$'
+      AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:(2|3|4|display))?)?(~[0-9a-f]{32})?$'
     ORDER BY variant`, [ids]);
   return { options: rows.flatMap(row => {
     const [group, orientation = 'square', slots = '1'] = row.variant.split('~')[0].split(':');
     const photos = assets.filter(asset => asset.albumId === row.album_id);
-    const count = Number(slots);
-    if (photos.length < count) return [];
+    const count = slots === 'display' ? 0 : Number(slots);
     return [{
       id: row.revision, albumId: row.album_id, event: albums.find(album => album.id === row.album_id)?.title,
       orientation, count, products: productsFor(group), photoIds: photos.map(photo => photo.id)
@@ -57,23 +56,25 @@ async function findLayout(token, revision) {
   const albumIds = [...new Set(assets.map(asset => asset.albumId))];
   const { rows:[layout] } = await query(`SELECT album_id, variant, artwork FROM keepsakes_event_layouts
      WHERE revision=$1 AND album_id=ANY($2::uuid[]) AND approved_at IS NOT NULL
-       AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:[234])?)?(~[0-9a-f]{32})?$'`, [revision, albumIds]);
+       AND variant ~ '^(keychain|magnet|shared-print)(:(portrait|landscape)(:(2|3|4|display))?)?(~[0-9a-f]{32})?$'`, [revision, albumIds]);
   if (!layout) throw unavailable();
   return { layout, assets };
 }
 
 export async function eventLayoutPreview(token, revision, photoIds) {
   const { layout, assets } = await findLayout(token, revision);
-  const count = Number(layout.variant.split('~')[0].split(':')[2] || 1);
+  const slots = layout.variant.split('~')[0].split(':')[2] || '1';
+  const count = slots === 'display' ? 0 : Number(slots);
   const ordered = photoIds.map(id => assets.find(asset => asset.id === id && asset.albumId === layout.album_id));
-  if (photoIds.length !== count || new Set(photoIds).size !== count || ordered.some(asset => !asset)) throw unavailable();
+  if (photoIds.length > count || new Set(photoIds).size !== photoIds.length || ordered.some(asset => !asset)) throw unavailable();
   const overlay = await sharp(layout.artwork).resize({ width: 700, height: 700, fit: 'inside' }).ensureAlpha().png().toBuffer();
+  if (!count) return overlay;
   const { data, info } = await sharp(overlay).raw().toBuffer({ resolveWithObject: true });
   const openings = transparentOpenings(data, info.width, info.height);
   if (openings.length !== count) {
     throw new AppError('This PNG needs one enclosed transparent opening for each photo in the layout.', 422, 'EVENT_LAYOUT_OPENINGS');
   }
-  const layers = await Promise.all(openings.map(async ({left,top,width,height},index) => ({
+  const layers = await Promise.all(openings.slice(0, ordered.length).map(async ({left,top,width,height},index) => ({
     left, top, input: await sharp(await verifiedGalleryBytes(ordered[index])).rotate()
       .resize(width,height,{fit:'cover',position:'centre'}).png().toBuffer()
   })));

@@ -3,9 +3,9 @@ import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx'
 import CoreKeepsakePreview from './CoreKeepsakePreview.jsx';
 import './keepsakes-event-shop.css';
 
-const label = option => (option.orientation === 'portrait' ? 'Portrait' :
+const label = option => (option.count === 0 ? `${option.orientation === 'landscape' ? 'Landscape' : 'Portrait'} · Finished design` : (option.orientation === 'portrait' ? 'Portrait' :
   option.orientation === 'landscape' ? 'Landscape' : 'Square') +
-  ` · ${option.count} photo${option.count === 1 ? '' : 's'}`;
+  ` · ${option.count} photo${option.count === 1 ? '' : 's'}`);
 
 function usePreview(path, body, request) {
   const [result, setResult] = useState(null);
@@ -62,7 +62,7 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   const product = available.find(item => item.key === chosen?.productKey);
   const option = options.find(item => item.id === chosen?.layoutId && item.products.includes(product?.key));
   const selections = option ? photoIds.filter(id => option.photoIds.includes(id)) : [];
-  const previewPath = option && selections.length === option.count
+  const previewPath = option
     ? `event-layouts/${option.id}/preview` : '';
   const proof = usePreview(previewPath, { photoIds: selections }, retailImage);
   const back = usePreview(option && product?.key === 'postcard' ? `event-layouts/${option.id}/postcard-back` : '', null, retailImage);
@@ -70,11 +70,11 @@ export default function KeepsakesEventShop({ products, onProducts }) {
   function start(productKey, next) {
     setChosen({ productKey, layoutId: next.id });
     const eligibleSelected = selected.filter(id => next.photoIds.includes(id)).slice(0,next.count);
-    setPhotos(next.photoIds.length === 1 ? [next.photoIds[0]] : eligibleSelected);
+    setPhotos(next.count && next.photoIds.length === 1 ? [next.photoIds[0]] : eligibleSelected);
     setCheckout(false);
   }
   function add() {
-    if (!proof?.url || !option || !product) return;
+    if (!proof?.url || !option || !product || !option.count || selections.length !== option.count) return;
     const item = { product, option, photos: selections, id: crypto.randomUUID(), collection };
     setCart(items => [...items, item]);
     setChosen(null);
@@ -88,7 +88,8 @@ export default function KeepsakesEventShop({ products, onProducts }) {
     <p>Staging preview · Try personalization and a simulated checkout.</p>
     <div className="shop-products">
       {available.map(item => <article className="shop-product" key={item.key}>
-        <EventCardPreview product={item} option={options.find(variant => variant.products.includes(item.key))}
+        <EventCardPreview product={item} option={options.find(variant => variant.products.includes(item.key) && variant.count === 1) ??
+            options.find(variant => variant.products.includes(item.key))}
           selected={selected} retailImage={retailImage}/>
         <div className="event-keepsake-body">
           <h3>{item.title}</h3>
@@ -101,9 +102,11 @@ export default function KeepsakesEventShop({ products, onProducts }) {
     </div>
     {product && option && <section ref={configuration} tabIndex={-1} className="event-keepsake-config" aria-label="Personalize your keepsake">
       <h3>{product.title} · {label(option)}</h3>
-      <p>Choose {option.count === 1 ? 'a photo' : `${option.count} photos in the order you want them placed`}.</p>
+      {!option.count ? <p>This finished design is available to preview.</p> :
+        option.photoIds.length < option.count ? <p>This layout needs {option.count} photos. This link provides {option.photoIds.length}.</p> :
+          <p>Choose {option.count === 1 ? 'a photo' : `${option.count} photos in the order you want them placed`}.</p>}
       <div className="shop-photo-picker">
-        {option.photoIds.map((id, index) => {
+        {option.count > 0 && option.photoIds.map((id, index) => {
           const asset = collection.assets.find(item => item.id === id);
           const position = selections.indexOf(id);
           return <button type="button" key={id} aria-pressed={position >= 0}
@@ -123,7 +126,7 @@ export default function KeepsakesEventShop({ products, onProducts }) {
       </div>
       {previewPath && !proof && <p role="status">Preparing your preview…</p>}
       {(proof?.error || back?.error) && <p role="alert">{proof?.error || back?.error}</p>}
-      <button type="button" className="shop-button" disabled={!proof?.url || (product.key === 'postcard' && !back?.url)} onClick={add}>Add to preview cart</button>
+      <button type="button" className="shop-button" disabled={!proof?.url || !option.count || selections.length !== option.count || (product.key === 'postcard' && !back?.url)} onClick={add}>Add to preview cart</button>
     </section>}
     {(items.length > 0 || checkout) && <section className="event-keepsake-config" aria-label="Preview cart">
       <h3>Preview cart</h3>
