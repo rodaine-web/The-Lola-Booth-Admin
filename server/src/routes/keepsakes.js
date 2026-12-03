@@ -1,3 +1,6 @@
+import {pipeline} from 'node:stream/promises';
+import {artworkMedia} from '../services/gallery-postcard-artwork-service.js';
+import {standardPostcardBack} from '../services/keepsakes-postcard-template.js';
 import sharp from 'sharp';
 import {layoutOrientations,layoutProducts,multiPhotoLayoutProducts,reusableLayoutProducts,sharedPrintLayoutProduct} from '../../../shared/keepsakes-event-layouts.js';
 import {query} from '../db/pool.js';
@@ -114,6 +117,15 @@ function eventLayoutParams(req) {
 keepsakesAdminRouter.get(layoutListPath,layoutWrite,wrap(async req=>{
  const {rows:layouts}=await query('SELECT variant, revision, approved_at FROM keepsakes_event_layouts WHERE album_id=$1',[eventLayoutAlbum(req)]);
  return {layouts};
+}));
+keepsakesAdminRouter.get(layoutListPath+'/postcard-back',layoutWrite,asyncHandler(async(req,res)=>{
+ const albumId=eventLayoutAlbum(req);
+ const {rows:[approved]}=await query(`SELECT id FROM gallery_postcard_back_artworks
+   WHERE album_id=$1 AND status='APPROVED' ORDER BY version DESC LIMIT 1`,[albumId]);
+ if (!approved) return res.type('image/png').send(await standardPostcardBack());
+ const artwork=await artworkMedia(albumId,approved.id);
+ res.type(artwork.mime);
+ await pipeline(artwork.stream,res);
 }));
 keepsakesAdminRouter.get(layoutPath+'/artwork',layoutWrite,asyncHandler(async(req,res)=>{
  const {albumId,variant}=eventLayoutParams(req);
