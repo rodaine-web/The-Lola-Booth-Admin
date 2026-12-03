@@ -11,3 +11,39 @@ export function drawPersonalizedSurface(ctx,image,quad,template,crop={},textureF
  ctx.restore();
 }
 export function previewResolution(asset,spec,crop={}){if(!spec?.widthPx||!spec?.heightPx||!spec?.dpi)return null;const w=asset?.width||0,h=asset?.height||0,zoom=crop.fit==='cover'?(crop.zoom||1):1;const dpi=Math.min(w/(spec.widthPx/spec.dpi),h/(spec.heightPx/spec.dpi))/zoom;return {dpi:Math.round(dpi),low:dpi<150,missing:!w||!h};}
+
+// Shrink the photographed product along one axis and preserve the surrounding
+// scene. The keychain ring above the insert stays at its photographed size.
+export function drawEventProductPhoto(ctx, background, artwork, template, { square = false } = {}) {
+  const side = 1254;
+  const quad = template.quads[0];
+  const ratio = square ? 1 : artwork.width / artwork.height;
+  const horizontal = ratio < template.physicalAspectRatio;
+  const axis = horizontal ? 0 : 1;
+  const scale = horizontal ? ratio / template.physicalAspectRatio : template.physicalAspectRatio / ratio;
+  const low = Math.min(...quad.map(point => point[axis]));
+  const high = Math.max(...quad.map(point => point[axis]));
+  const middle = (high - low) * scale;
+  const shift = (high - low - middle) / 2;
+  const sourceSizes = [low, high - low, side - high];
+  const targetSizes = [low + shift, middle, side - high + shift];
+  let source = 0, target = 0;
+  for (let i = 0; i < sourceSizes.length; i++) {
+    const from = sourceSizes[i], to = targetSizes[i];
+    if (from > 0 && to > 0) {
+      if (horizontal) ctx.drawImage(background, source / side * background.width, 0,
+        from / side * background.width, background.height, target, 0, to, side);
+      else ctx.drawImage(background, 0, source / side * background.height,
+        background.width, from / side * background.height, 0, target, side, to);
+    }
+    source += from;
+    target += to;
+  }
+  const fitted = quad.map(point => {
+    const next = [...point];
+    next[axis] = low + shift + (point[axis] - low) * scale;
+    return next;
+  });
+  drawPersonalizedSurface(ctx, artwork, fitted, { ...template, physicalAspectRatio:ratio, cornerTabs:0 }, { fit:'contain' });
+  return fitted;
+}
