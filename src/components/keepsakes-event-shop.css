@@ -18,3 +18,10 @@
 .event-keepsake-fields label,.event-keepsake-heading label{display:inline-grid;gap:.25rem;font-size:.875rem}
 .event-keepsake-fields select,.event-keepsake-heading select{padding:.45rem .55rem}
 .event-keepsake-format{font-size:.875rem;color:#624d56}
+.event-keepsake-visual:has(.event-demo-example){
+  display:grid;
+  place-items:center;
+  background:#f6e7eb;
+}
+.event-demo-example{position:relative;overflow:hidden}
+.event-demo-example img{position:absolute;max-width:none;display:block}
