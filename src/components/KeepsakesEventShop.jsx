@@ -32,7 +32,7 @@ function EventCardPreview({ product, option, selected, retailImage }) {
   const selectedIds = selected.filter(id => eligible.has(id));
   const photoIds = [...new Set([...selectedIds, ...option.photoIds])].slice(0, option.count);
   const proof = usePreview(`event-layouts/${option.id}/preview`, { photoIds }, retailImage);
-  if (proof?.url) return <CoreKeepsakePreview product={product} artworkUrl={proof.url}/>;
+  if (proof?.url) return <CoreKeepsakePreview product={product} artworkUrl={proof.url} photographic/>;
   return <p className="event-keepsake-body" role={proof?.error ? 'alert' : 'status'}>
     {proof?.error || 'Putting your photo into the event layout…'}
   </p>;
@@ -119,7 +119,7 @@ export default function KeepsakesEventShop({ products, onProducts }) {
       </div>
       <div className="event-keepsake-proof">
         {proof?.url && <>
-          <figure><CoreKeepsakePreview product={product} artworkUrl={proof.url}/><figcaption>Your product preview</figcaption></figure>
+          <figure><CoreKeepsakePreview product={product} artworkUrl={proof.url} photographic/><figcaption>Your product preview</figcaption></figure>
           <figure><img src={proof.url} alt="Personalized artwork"/><figcaption>{product.key === 'postcard' ? 'Postcard front artwork' : 'Your layout proof'}</figcaption></figure>
         </>}
         {back?.url && <figure><img src={back.url} alt="Configured postcard back"/><figcaption>Postcard back</figcaption></figure>}
