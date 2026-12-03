@@ -28,7 +28,6 @@ function usePreview(path, body, request) {
 }
 
 const sourceKey = asset => asset.sessionId || asset.id;
-const orientationLabel = value => value.charAt(0).toUpperCase() + value.slice(1);
 
 function ProductSampleImage({ product, option, retailImage }) {
   const image=usePreview(option?`event-samples/${option.id}/image`:'',null,retailImage);
@@ -49,14 +48,17 @@ const descriptions = {
 const price = cents => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 
 function ProductOptions({ product, options, preferredOrientation, retailImage, start }) {
-  const count=Math.max(...options.map(option=>option.count));
-  const matching=options.filter(option=>option.count===count);
+  const eligible=options.filter(option=>option.count<=option.photoIds.length);
+  const candidates=eligible.length?eligible:options;
+  const count=Math.max(...candidates.map(option=>option.count));
+  const matching=candidates.filter(option=>option.count===count);
   const choice=matching.find(option=>option.orientation===preferredOrientation)||matching[0];
   return <article className="shop-product event-keepsake-card">
     <div className="event-keepsake-visual"><ProductSampleImage product={product} option={choice} retailImage={retailImage}/></div>
     <div className="event-keepsake-body">
       <h3>{product.title}</h3>
       <p>{descriptions[product.key]||product.description}</p>
+      {options.length>1&&<p className="event-keepsake-format">{options.length} designs</p>}
       <div className="event-card-action">
         {product.retailCents!=null&&<strong>{price(product.retailCents)}</strong>}
         <button className="event-store-button" type="button" onClick={()=>start(product.key,choice)}>Personalize <span aria-hidden="true">↗</span></button>
@@ -106,16 +108,14 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
     ? (reference.width > reference.height ? 'landscape' : 'portrait') : null;
 
   const options = catalogOptions.map(option => ({...option, photoIds:option.photoIds.filter(id => sourceIds.has(id))}))
-    .filter(option => option.photoIds.length > 0 && option.count <= option.photoIds.length);
+    .filter(option => option.photoIds.length > 0);
   const available = products.filter(product => options.some(option => option.products.includes(product.key)));
   const product = available.find(item => item.key === chosen?.productKey);
   const option = options.find(item => item.id === chosen?.layoutId && item.products.includes(product?.key));
   const selections = option ? photoIds.filter(id => option.photoIds.includes(id)) : [];
   const variants=options.filter(item=>item.albumId===option?.albumId&&item.products.includes(product?.key));
-  const counts=[...new Set(variants.map(item=>item.count))].sort((a,b)=>b-a);
-  const matching=variants.filter(item=>item.count===option?.count);
-  const orientations=[...new Set(matching.map(item=>item.orientation))];
-  const designs=matching.filter(item=>item.orientation===option?.orientation);
+  const compatible=Boolean(option&&option.count<=option.photoIds.length);
+  const editorVariants=editingBack?variants.filter(item=>item.count===option?.count&&item.count<=item.photoIds.length):variants;
   const backSample=product?.key==='postcard'?variants[0]:null;
   function changeOption(next){
     setChosen({productKey:product.key,layoutId:next.id});
@@ -167,20 +167,17 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
       <section className="event-store-editor-controls">
       <h3>{editingBack?'Customize your postcard':'Choose your options'}</h3>
       <p className="event-keepsake-format">{label(option)}</p>
-      {counts.length>1&&!editingBack&&<label>Photos <select value={option.count} onChange={event=>{
-        const candidates=variants.filter(item=>item.count===Number(event.target.value));
-        changeOption(candidates.find(item=>item.orientation===option.orientation)||candidates[0]);
-      }}>{counts.map(count=><option key={count} value={count}>{count} photo{count===1?'':'s'}</option>)}</select></label>}
-      {orientations.length>1&&<label>{product.key==='postcard'?'Front orientation':'Orientation'} <select value={option.orientation}
-        onChange={event=>changeOption(matching.find(item=>item.orientation===event.target.value))}>
-        {orientations.map(value=><option value={value} key={value}>{orientationLabel(value)}</option>)}
+      {editorVariants.length>1&&<label>{editingBack?'Front design':'Design'} <select value={option.id}
+        onChange={event=>changeOption(editorVariants.find(item=>item.id===event.target.value))}>
+        {editorVariants.map(item=><option key={item.id} value={item.id}>
+         {label({...item,label:''})}{item.label?` · ${item.label}`:` · Design ${variants.indexOf(item)+1}`}
+         {item.count>item.photoIds.length?' · needs more photos':''}
+        </option>)}
       </select></label>}
-      {designs.length>1&&<label>Design <select value={option.id} onChange={event=>changeOption(designs.find(item=>item.id===event.target.value))}>
-       {designs.map((item,index)=><option key={item.id} value={item.id}>{item.label||`Design ${index+1}`}</option>)}
-      </select></label>}
-      {!editingBack&&<p>{option.photoIds.length===option.count?'Your selected photos will be used for this item.':
+      {!compatible&&<p role="status">This design needs {option.count} photos. Your selected session has {option.photoIds.length}. Choose a design that fits, or return to the gallery to select a session with more photos.</p>}
+      {!editingBack&&compatible&&<p>{option.photoIds.length===option.count?'Your selected photos will be used for this item.':
        `Choose ${option.count===1?'a photo':option.count+' photos in the order you want them placed'}.`}</p>}
-      {!editingBack&&option.photoIds.length>option.count&&<div className="shop-photo-picker">
+      {!editingBack&&compatible&&option.photoIds.length>option.count&&<div className="shop-photo-picker">
         {option.count > 0 && option.photoIds.map((id, index) => {
           const asset = collection.assets.find(item => item.id === id);
           const position = selections.indexOf(id);
@@ -194,7 +191,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true 
       </div>}
       {product.key==='postcard'&&editingBack?<KeepsakesSamplePostcard key={option.albumId} sampleId={backSample.id}
        retailImage={retailImage} onBack={()=>setEditingBack(false)} onAdd={add}/>:
-       <button type="button" className="shop-button" disabled={selections.length!==option.count}
+       <button type="button" className="shop-button" disabled={!compatible||selections.length!==option.count}
         onClick={()=>product.key==='postcard'?setEditingBack(true):add()}>
         {product.key==='postcard'?'Design postcard back':'Add to preview cart'}
        </button>}
