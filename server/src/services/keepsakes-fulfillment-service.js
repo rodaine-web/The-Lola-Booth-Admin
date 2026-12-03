@@ -36,6 +36,7 @@ export async function keepsakesSupplierArtwork(token){
 }
 async function savedArtwork(f,item){
  if(f.artwork.length)return f.artwork;
+ if(item.eventDesign)throw fail('Upload the approved event print file before fulfillment.');
  const selected=item.assets[0],media=(await query('SELECT * FROM gallery_media WHERE id=$1 AND checksum=$2',[selected.mediaId,selected.checksum])).rows[0];
  if(!media)throw fail('The purchased photo source changed.');
  const bytes=await verifiedGalleryBytes(media),rendered=variableInsertProduct(item.product,item.variant)?await renderVariableInsertArtwork({bytes,key:item.product.key,customization:item.customization,ratio:previewTemplateFor(item.product.key,{variant:item.variant})?.physicalAspectRatio}):await renderKeepsakesArtwork({bytes,spec:item.variant.printSpec,allowUpscale:item.printReviewPolicy?.allowUpscale===true,customization:{...item.customization,positionX:item.customization.x,positionY:item.customization.y}});

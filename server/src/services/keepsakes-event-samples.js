@@ -69,14 +69,18 @@ export async function postcardSampleBack(token,id,design,revision=null) {
  const albumIds=[...new Set(assets.map(asset=>asset.albumId))];
  const {rows:[sample]}=await query("SELECT album_id FROM keepsakes_event_samples WHERE id=$1 AND album_id=ANY($2::uuid[]) AND product='postcard' AND enabled AND ($3::uuid IS NULL OR revision=$3)",[id,albumIds,revision]);
  if(!sample)throw missing();
+ return renderEventPostcardBack(sample.album_id,design);
+}
+
+export async function renderEventPostcardBack(albumId,design){
  const {renderKeepsakesPostcardBack}=await import('./keepsakes-lob.js');
- const {rows:[back]}=await query("SELECT id FROM gallery_postcard_back_artworks WHERE album_id=$1 AND status='APPROVED' ORDER BY version DESC LIMIT 1",[sample.album_id]);
+ const {rows:[back]}=await query("SELECT id FROM gallery_postcard_back_artworks WHERE album_id=$1 AND status='APPROVED' ORDER BY version DESC LIMIT 1",[albumId]);
  if(!back){
   const {standardPostcardBack}=await import('./keepsakes-postcard-template.js');
   return renderKeepsakesPostcardBack({...design,bytes:await standardPostcardBack(),backTemplate:'lola-connect-v2'});
  }
  const {artworkMedia}=await import('./gallery-postcard-artwork-service.js');
- const {stream}=await artworkMedia(sample.album_id,back.id);
+ const {stream}=await artworkMedia(albumId,back.id);
  const chunks=[];
  let size=0;
  for await(const chunk of stream){
