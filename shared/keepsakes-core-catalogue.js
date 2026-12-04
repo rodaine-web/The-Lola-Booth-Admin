@@ -21,7 +21,7 @@ const entries=[
  ['postcard','Postcards','everyday','LOB','Send a postcard home or to your loved ones.','SINGLE_PHOTO'],
  ['premium-acrylic','Premium Acrylic Block (UV Printing)','signature','WHCC','Your photograph printed directly onto acrylic using UV printing.','SINGLE_PHOTO'],
  ['photo-book','Photo Books & Albums','signature','GELATO_OR_WHCC','A beautifully bound collection of your authorized Lola Booth photographs.','MULTI_PHOTO'],
- ['metal-print','Metal Photo Prints','signature','WHCC','Your photograph on metal, with a radiant contemporary finish.','SINGLE_PHOTO'],
+ ['metal-print','Metal Photo Prints','signature','WHCC','Your photograph on metal with a tabletop easel included.','SINGLE_PHOTO'],
 ];
 const displayOrder=['edited-strip','edited-photo','edited-package','postcard','keychain','magnet','jacketed-print','framed-photo','acrylic-display','metal-print','premium-acrylic','photo-book'];
 export const KEEPSAKES_CORE_PRODUCTS=Object.freeze([...entries].sort((a,b)=>displayOrder.indexOf(a[0])-displayOrder.indexOf(b[0])).map(([key,title,collection,route,description,source])=>Object.freeze({key,title,collection,route,description,source,retailEligible:true,stationEligible:collection==='everyday',complimentaryEligible:['keychain','magnet'].includes(key),mandatoryPaidEligible:['keychain','magnet'].includes(key),image:keepsakesExample(key)||`/assets/keepsakes/approved/${key}.webp`})));
