@@ -121,6 +121,10 @@ keepsakesAdminRouter.use(authenticate,noCache,requirePermission('read:events'));
 keepsakesAdminRouter.use('/albums/:id',asyncHandler(async(req,_res,next)=>{shop.assertKeepsakes();await assertFiestaReviewAccess(id.parse(req.params.id),req.user);next();}));
 keepsakesAdminRouter.get('/albums/:id',wrap(r=>admin.keepsakesAlbumAdmin(id.parse(r.params.id),r.user)));
 keepsakesAdminRouter.put('/albums/:id',requirePermission('write:operations'),wrap(r=>admin.saveKeepsakesSettings(id.parse(r.params.id),r.body,r.user)));
+keepsakesAdminRouter.post('/albums/:id/strip-captures',requirePermission('write:operations'),wrap(async r=>{
+ const {saveStripCaptures}=await import('../services/keepsakes-strip-crops.js');
+ return saveStripCaptures(id.parse(r.params.id),r.body,r.user);
+}));
 keepsakesAdminRouter.post('/albums/:id/sessions',requirePermission('write:operations'),wrap(r=>admin.saveKeepsakesSession(id.parse(r.params.id),r.body,r.user)));
 const layoutListPath='/albums/:id/event-layouts';
 const layoutPath=layoutListPath+'/:variant';
