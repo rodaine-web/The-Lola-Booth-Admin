@@ -13,6 +13,15 @@ export default function KeepsakesBooksAdmin({writable}){
   if(busy)return;setBusy(true);setError('');setNotice('');
   try{await action();}catch(e){setError(e.message);}finally{setBusy(false);}
  }
+ async function openEditor(draft){
+  const result=await api.post('/keepsakes-admin/books/drafts/'+draft.id+'/whcc-editor',{});
+  window.location.assign(result.editUrl);
+ }
+ async function checkEditor(draft){
+  const {status}=await api.get('/keepsakes-admin/books/drafts/'+draft.id+'/whcc-editor');
+  const message={READY:'WHCC reports that this test configuration is ready.',NEEDS_WORK:'WHCC reports that this test configuration needs more work.',PENDING:'WHCC is still processing this test configuration.'};
+  setNotice(message[status]);
+ }
  async function reload(){setData(await api.get('/keepsakes-admin/books'));}
  async function inspect(operation){
   const params=new URLSearchParams({...(productRef?{product:productRef}:catalogRef?{catalog:catalogRef,search:'true'}:{}),operation,...(pageCount?{pageCount}:{})});
@@ -80,7 +89,7 @@ export default function KeepsakesBooksAdmin({writable}){
     <div className="ka-actions"><button disabled={busy}>Save future price</button><button disabled={busy} type="button" onClick={()=>setEditor(null)}>Cancel</button></div>
    </form>}
    <h3>Book drafts and proof queue ({data.drafts.length})</h3>
-   {data.drafts.length?data.drafts.map(draft=><details key={draft.id}><summary>{draft.label} · {draft.audience} · {draft.status} · revision {draft.revision}</summary><p>{draft.books.length} book(s) · {draft.books.reduce((n,book)=>n+book.photos.length,0)} different photos · {draft.books.reduce((n,book)=>n+book.copies,0)} copies · {draft.approved_at?'Proof approved':'Awaiting final proof'}</p><p>Draft ID: {draft.id}</p></details>):<p>No book drafts yet. Drafts are not paid orders or revenue.</p>}
+   {data.drafts.length?data.drafts.map(draft=><details key={draft.id}><summary>{draft.label} · {draft.audience} · {draft.status} · revision {draft.revision}</summary><p>{draft.books.length} book(s) · {draft.books.reduce((n,book)=>n+book.photos.length,0)} different photos · {draft.books.reduce((n,book)=>n+book.copies,0)} copies · {draft.approved_at?'Proof approved':'Awaiting final proof'}</p><p>Draft ID: {draft.id}</p>{writable&&window.location.hostname.startsWith('staging')&&draft.status==='DRAFT'&&draft.books.length===1&&data.variants.some(variant=>variant.id===draft.variant_id&&variant.provider==='WHCC'&&variant.verified_at)&&<><p>The WHCC test editor opens with a blank layout.</p><button disabled={busy} onClick={()=>run(()=>openEditor(draft))}>Open WHCC test editor</button> <button disabled={busy} onClick={()=>run(()=>checkEditor(draft))}>Check WHCC test status</button></>}</details>):<p>No book drafts yet. Drafts are not paid orders or revenue.</p>}
   </>}
  </section>;
 }

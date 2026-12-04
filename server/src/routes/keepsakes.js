@@ -280,6 +280,14 @@ keepsakesAdminRouter.get('/editing',wrap(r=>editing.editingJobs(r.user)));
 keepsakesAdminRouter.get('/editing/:id/source/:index',asyncHandler(async(req,res)=>{const file=await editing.editingSource(id.parse(req.params.id),z.coerce.number().int().min(0).max(1).parse(req.params.index),req.user);res.type(file.mime).attachment('Lola-edit-source.jpg').send(file.bytes);}));
 keepsakesAdminRouter.post('/editing/:id/:deliverable',requirePermission('write:operations'),raw({type:['image/jpeg','image/png'],limit:'20mb'}),wrap(r=>editing.completeEditedOutput(id.parse(r.params.id),r.params.deliverable,r.body,r.user)));
 keepsakesAdminRouter.get('/books',wrap(r=>books.bookAdmin(r.user)));
+keepsakesAdminRouter.post('/books/drafts/:id/whcc-editor',requirePermission('write:integrations'),wrap(async r=>{
+ const {openWhccTestEditor}=await import('../services/keepsakes-whcc-editor.js');
+ return openWhccTestEditor(id.parse(r.params.id),r.user);
+}));
+keepsakesAdminRouter.get('/books/drafts/:id/whcc-editor',requirePermission('write:integrations'),wrap(async r=>{
+ const {readWhccTestEditor}=await import('../services/keepsakes-whcc-editor.js');
+ return readWhccTestEditor(id.parse(r.params.id),r.user);
+}));
 keepsakesAdminRouter.get('/catalogue',wrap(()=>keepsakesCoreCatalogue({admin:true})));
 keepsakesAdminRouter.get('/',wrap(r=>admin.keepsakesDashboard(r.user)));
 const eventProductionIndex=z.coerce.number().int().min(0).max(29);
