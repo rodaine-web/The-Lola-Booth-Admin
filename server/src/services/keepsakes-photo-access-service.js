@@ -107,6 +107,17 @@ export async function directPhotoAccess(type,code){
 export async function sessionAssets(sessionToken){
  assertKeepsakes();if(!/^[\w-]{43}$/.test(sessionToken||''))throw unavailable();
  const session=(await query('SELECT * FROM keepsakes_photo_sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()',[hash(sessionToken)])).rows[0];
+ return authorizedSessionAssets(session);
+}
+
+// Internal callers must first establish authorization to the owning record.
+export async function sessionAssetsForBookDraft(sessionId){
+ assertKeepsakes();
+ const {rows:[session]}=await query('SELECT * FROM keepsakes_photo_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>now()',[sessionId]);
+ return authorizedSessionAssets(session);
+}
+
+async function authorizedSessionAssets(session){
  if(!session)throw unavailable();
  const assets=[],albums=[];
  for(const scope of session.scopes){
