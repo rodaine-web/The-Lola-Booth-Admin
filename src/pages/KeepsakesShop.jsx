@@ -42,7 +42,7 @@ function Collection({products,error,eventLive}) {
  const selection=new URLSearchParams(location.search).get('collection');
  const staging=window.location.hostname.startsWith('staging');
  const eligibleBooks=!collection||collection.audience==='CLIENT'||(staging
-  ? collection.findMyImage&&collection.assets.filter(asset=>asset.merchandiseEligible).length>=5
+  ? collection.findMyImage&&new Set(collection.assets.filter(asset=>asset.merchandiseEligible&&asset.kind!=='EXTRACTED_CROP').map(asset=>asset.sessionId||asset.id)).size>=5
   : collection.assets.filter(asset=>asset.merchandiseEligible).length>5);
  const book=products.find(product=>product.key==='photo-book');
  const redesigned=(staging||eventLive)&&Boolean(collection);
@@ -76,8 +76,11 @@ function Collection({products,error,eventLive}) {
   {redesigned&&!samplesLoading&&selection!=='digital'&&!products.some(product=>(!selection||product.collection===selection)&&eventCard(product))&&
    <p role="status">No products in this collection are available for your selected photos.</p>}
   {staging&&!selection&&book&&eligibleBooks&&<section className="shop-section">
-   <div className="shop-section-heading"><span/><h2>{collection?.audience==='CLIENT'?'Photo Albums':'Photo Books'}</h2><span/></div>
-   <div className="shop-products"><ProductCard product={book}/></div>
+   <div className="shop-section-heading"><span/><h2>Photo Books &amp; Albums</h2><span/></div>
+   <div className="shop-products">
+     <article className="shop-product"><h3>Photo Book</h3><p>A hardcover collection of favorite moments. Lola designs the pages and sends a proof.</p><p>$149.99 before shipping</p><Link to="/shop/products/photo-book?kind=BOOK">Create a photo book</Link></article>
+     {collection?.audience==='CLIENT'&&<article className="shop-product"><h3>Premium Event Album</h3><p>A layflat album for the whole event. Lola designs the spreads and sends a proof.</p><p>$499.99 before shipping</p><Link to="/shop/products/photo-book?kind=ALBUM">Start an album</Link></article>}
+   </div>
   </section>}
  </div>}</KeepsakesEventShop>;
 }

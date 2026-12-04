@@ -1,6 +1,6 @@
 import {keepsakesExample} from '../../shared/keepsakes-core-catalogue.js';
 import {useEffect,useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,useSearchParams} from 'react-router-dom';
 import {useKeepsakesPhotos,GuestPhoto} from '../contexts/KeepsakesPhotos.jsx';
 import {balancedBooks} from '../../shared/keepsakes-books.js';
 const money=c=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(c/100);
@@ -25,8 +25,9 @@ function usePageArtwork(keys,commerce){
  return artwork;
 }
 export default function KeepsakesBookBuilder(){
+ const [params]=useSearchParams(),requestedKind=params.get('kind');
  const {collection,selected,commerce}=useKeepsakesPhotos(),[catalog,setCatalog]=useState(null),[variantId,setVariantId]=useState(''),[books,setBooks]=useState([]),[confirmed,setConfirmed]=useState(false),[saved,setSaved]=useState(null),[drafts,setDrafts]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
- useEffect(()=>{let active=true;Promise.all([commerce('variants'),commerce('drafts')]).then(([c,d])=>{if(!active)return;setCatalog(c);setVariantId(c.variants[0]?.id||'');setDrafts(d.drafts);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[commerce]);
+ useEffect(()=>{let active=true;Promise.all([commerce('variants'),commerce('drafts')]).then(([c,d])=>{if(!active)return;setCatalog(c);setVariantId((c.variants.find(v=>v.kind===requestedKind&&v.retailCents===(requestedKind==='BOOK'?14999:49999))||c.variants.find(v=>v.kind===requestedKind)||c.variants[0])?.id||'');setDrafts(d.drafts);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[commerce,requestedKind]);
  const variant=catalog?.variants.find(v=>v.id===variantId),assets=collection?.assets||[];
  const assetIndex=new Map(assets.map(asset=>[asset.id,asset]));
  const artworkKeys=stagingPreview ? [...new Set(books.flatMap(book=>book.photos.map(id=>{
