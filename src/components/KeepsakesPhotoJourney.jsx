@@ -65,7 +65,7 @@ export function Memories({journeyBase='/shop',onShop}){
  if(loading)return <p className="shop-status" role="status">Loading your photos…</p>;
  if(!hasSession||error)return <section className="shop-banner"><h1>Find Your Lola Memories</h1>{error&&<p role="alert">{error}</p>}<Link className="shop-button" to={journeyBase==='/photos'?'/find-photos':'/shop/find-photos'}>Find My Photos</Link></section>;
  const date=album=>album.event_date&&new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'}).format(new Date(album.event_date));
- if(!album)return <section className="shop-section shop-memory-events"><h1>Your events</h1>
+ if(!album)return <section className="shop-section shop-memory-events lola-event-library"><Link className="lola-gallery-back" to={journeyBase==='/photos'?'/':'/shop/find-photos'}>Gallery</Link><h1>Your <em>events</em></h1><p className="lola-event-intro">Choose an event to see your photos.</p>
   {galleryPhotos.map(event=><article key={event.id} className="lola-event-card">
    <GuestPhoto asset={event.photos[0]} alt="" />
    <div><h2>{event.title}</h2>{date(event)&&<p>{date(event)}</p>}<p>{event.photos.length} {event.photos.length===1?'photo':'photos'}</p>
@@ -88,28 +88,30 @@ export function Memories({journeyBase='/shop',onShop}){
   </article>)}</div>
   {onlyFavorites&&!photos.some(photo=>favorites.includes(photo.id))&&<p role="status">No favorites yet.</p>}
  </section>;
- return <section className="shop-section lola-memory-viewer" onKeyDown={event=>{
+ return <section className="shop-section lola-memory-viewer" data-single={photos.length===1} onKeyDown={event=>{
   if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}
  }}>
-  <button className="shop-text-link" onClick={()=>{if(!client)setAlbumId(false);setPhotoId(null);setNotice('');navigate(location.pathname,{replace:true,state:null});}}>{client?'← Back to gallery':'← Your events'}</button>
-  <h1>{album.title}</h1>{date(album)&&<p>{date(album)}</p>}
-  <p aria-live="polite">{position+1} of {photos.length}</p>
+  <button className="lola-gallery-back" onClick={()=>{if(!client)setAlbumId(false);setPhotoId(null);setNotice('');navigate(location.pathname,{replace:true,state:null});}}>{client?'← Back to gallery':'← Your events'}</button>
+  <div className="lola-viewer-heading">
+   <div><h1>{album.title}</h1>{date(album)&&<p>{date(album)}</p>}</div>
+   <p className="lola-viewer-count" aria-live="polite">{position+1} of {photos.length}</p>
+  </div>
   <div className="lola-photo-stage" onTouchStart={e=>{touchStart.current=e.touches[0].clientX;}} onTouchEnd={e=>{
    const delta=e.changedTouches[0].clientX-touchStart.current;if(Math.abs(delta)>50)move(delta>0?-1:1);
   }}>
-   <button aria-label="Previous photo" disabled={photos.length<2} onClick={()=>move(-1)}><ArrowLeft size={20}/></button>
+   {photos.length>1&&<button aria-label="Previous photo" onClick={()=>move(-1)}><ArrowLeft size={20}/></button>}
    <GuestPhoto asset={asset} alt={`Event photo ${position+1}`} />
-   <button aria-label="Next photo" disabled={photos.length<2} onClick={()=>move(1)}><ArrowRight size={20}/></button>
+   {photos.length>1&&<button aria-label="Next photo" onClick={()=>move(1)}><ArrowRight size={20}/></button>}
   </div>
-  <div className="shop-photo-actions">
+  <div className="lola-viewer-actions">
    <button aria-pressed={favorites.includes(asset.id)} onClick={()=>toggleFavorite(asset.id)}><Heart size={18}/> {favorites.includes(asset.id)?'Liked':'Like'}</button>
    {asset.canDownload&&<><button disabled={working} onClick={()=>deliver(false)}><Download size={18}/> Download</button><button disabled={working} onClick={()=>deliver(true)}><Share2 size={18}/> Share</button></>}
-   <button className="shop-button" onClick={order}>Order Keepsakes <ArrowRight size={18}/></button>
+   <button className="lola-order-keepsakes" onClick={order}>Order Keepsakes <ArrowRight size={18}/></button>
   </div>
-  <p role="status">{notice}</p>
-  <div className="lola-photo-thumbnails" aria-label="Event photos">
+  {notice&&<p className="lola-viewer-notice" role="status">{notice}</p>}
+  {photos.length>1&&<div className="lola-photo-thumbnails" aria-label="Event photos">
    {photos.map((photo,i)=><button key={photo.id} aria-label={`Open photo ${i+1}`} aria-pressed={photo.id===asset.id} onClick={()=>setPhotoId(photo.id)}><GuestPhoto asset={photo} alt="" /></button>)}
-  </div>
+  </div>}
  </section>;
 }
 
