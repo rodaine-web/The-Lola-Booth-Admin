@@ -7,3 +7,13 @@
 .gallery-book-copy button:disabled{opacity:.6}
 .gallery-book-copy a:hover,.gallery-book-copy button:hover{background:#604515}
 @media(max-width:740px){.gallery-book-offers{grid-template-columns:1fr}.gallery-book-offers img{height:120px}}
+
+.gallery-book-verification{width:min(420px,calc(100% - 30px));border:1px solid #d5c9b7;border-radius:7px;background:#fffbf5;color:#241d15;padding:24px;box-shadow:0 12px 40px #281b1430}
+.gallery-book-verification::backdrop{background:#20170f66}
+.gallery-book-verification h2{font:600 30px/1.15 Georgia,serif;margin:0 0 12px}
+.gallery-book-verification form label{display:block;margin-bottom:12px}
+.gallery-book-verification input{display:block;width:100%;padding:9px;margin-top:5px;letter-spacing:.15em}
+.gallery-book-verification button{border:1px solid #76551d;border-radius:4px;padding:8px 12px;background:#fffaf2;color:#503a17;cursor:pointer}
+.gallery-book-verification button[type=submit]{background:#76551d;color:#fff}
+.gallery-book-verification button:disabled{opacity:.5;cursor:default}
+.gallery-book-verification-actions{display:flex;gap:8px;margin-top:13px;flex-wrap:wrap}
