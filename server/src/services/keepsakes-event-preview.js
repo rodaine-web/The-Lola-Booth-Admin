@@ -22,9 +22,10 @@ export async function previewScope(token) {
     const settings = await keepsakesSettings(albumId);
     if (!settings.enabled) continue;
     const photos = assets.filter(asset => asset.albumId === albumId);
-    const originalSessions = new Set(photos.filter(allowedPhoto).map(asset => asset.session_id || asset.id));
+    const isCrop = asset => settings.brandedMerchandise && asset.kind === 'EXTRACTED_CROP' && asset.merchandise_eligible;
+    const originalSessions = new Set(photos.filter(asset => allowedPhoto(asset) || isCrop(asset)).map(asset => asset.session_id || asset.id));
     // A standalone composite can be used only when its own session has no authorized raw.
-    authorized.push(...photos.filter(asset => allowedPhoto(asset) ||
+    authorized.push(...photos.filter(asset => allowedPhoto(asset) || isCrop(asset) ||
       (settings.brandedMerchandise && asset.kind === 'COMPOSITE' && asset.merchandise_eligible &&
         !originalSessions.has(asset.session_id || asset.id))));
   }

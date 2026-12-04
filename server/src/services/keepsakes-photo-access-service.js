@@ -118,7 +118,7 @@ export async function sessionAssets(sessionToken){
    mapped=(await query(`SELECT x.*,m.filename,m.width,m.height,m.checksum,m.mime_type,m.storage_key,m.storage_provider,m.size_bytes
     FROM gallery_photo_sessions s JOIN gallery_session_assets x ON x.session_id=s.id AND x.album_id=s.album_id
     JOIN gallery_media m ON m.id=x.media_id AND m.album_id=x.album_id
-    WHERE s.album_id=$1 AND s.anchor_media_id=ANY($2::uuid[]) AND m.status<>'ARCHIVED'`,[albumId,anchors.map(a=>a.id)])).rows;
+    WHERE s.album_id=$1 AND s.anchor_media_id=ANY($2::uuid[]) AND m.status<>'ARCHIVED' ORDER BY s.created_at,x.sort_order,x.id`,[albumId,anchors.map(a=>a.id)])).rows;
    const includedDownloads=new Set(anchors.filter(a=>a.lookup_download_allowed).map(a=>a.id));
    mapped=mapped.map(a=>({...a,canDownload:a.included===true&&includedDownloads.has(a.media_id)}));
    const represented=new Set(mapped.map(a=>a.media_id)),commerce=await keepsakesSettings(albumId);for(const a of anchors)if(!represented.has(a.id))mapped.push({...a,media_id:a.id,kind:'COMPOSITE',branded:true,label:'Event photo',included:true,merchandise_eligible:commerce.enabled&&commerce.brandedMerchandise,digital_eligible:false,canDownload:a.lookup_download_allowed===true});
