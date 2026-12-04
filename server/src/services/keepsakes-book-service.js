@@ -1,3 +1,5 @@
+import {keepsakesStripe} from './keepsakes-service.js';
+import {quoteWhccSandboxBook} from './keepsakes-whcc-editor.js';
 import {galleryStorage} from './gallery-storage.js';
 import {verifiedGalleryBytes} from './gallery-media-delivery.js';
 import {premiumSupplierCatalogue} from './keepsakes-premium-suppliers.js';
@@ -6,7 +8,7 @@ import {z} from 'zod';
 import {query,transaction} from '../db/pool.js';
 import {AppError} from '../utils/errors.js';
 import {sessionAssets} from './keepsakes-photo-access-service.js';
-import {decryptSecretJson} from './integration-secrets.js';
+import {decryptSecretJson,encryptSecretJson} from './integration-secrets.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 import {writeAudit} from './audit-service.js';
 import {startingBookPrice} from '../../../shared/keepsakes-books.js';
@@ -33,7 +35,7 @@ export async function saveBookDraft(token,raw){
  if(data.books.length>1&&!data.multipleBooksConfirmed)throw new AppError('Confirm the number of books and combined price before saving.',422,'EXTRA_BOOKS_CONFIRMATION_REQUIRED');
  for(const b of data.books){if(!b.photos.includes(b.coverPhoto))throw new AppError('Choose a cover photo from this book.',422,'BOOK_COVER_INVALID');if(variant.kind==='BOOK'&&b.photos.length<5)throw new AppError('Each book needs at least five different photos.',422,'BOOK_PHOTO_LIMIT');if(variant.kind==='BOOK'&&b.photos.length>30)throw new AppError('Each book needs 5–30 different photos.',422,'BOOK_PHOTO_LIMIT');if(variant.kind==='ALBUM'&&b.photos.length>60)throw new AppError('Choose up to 60 images per album.',422,'ALBUM_PHOTO_LIMIT');}
  const price={currency:'USD',variantId:variant.id,variantUpdatedAt:variant.updated_at,unitCents:variant.retail_cents,totalCents:data.books.reduce((n,b)=>n+b.copies*variant.retail_cents,0),demo:startingBookPrice([variant],owner.audience,variant.kind)==null};
- let row;if(data.id){const existing=(await query('SELECT * FROM keepsakes_book_drafts WHERE id=$1 AND owner_hash=$2 FOR UPDATE',[data.id,owner.owner])).rows[0];if(!existing)throw denied();if(existing.status==='ORDERED'||existing.revision!==data.revision)throw new AppError('The book changed. Reload its latest saved revision.',409,'BOOK_CHANGED');row=(await query("UPDATE keepsakes_book_drafts SET photo_session_id=$2,variant_id=$3,books=$4,revision=revision+1,proof_hash=NULL,approved_at=NULL,approved_revision=NULL,status='DRAFT',price_snapshot=$5,updated_at=now() WHERE id=$1 RETURNING *",[data.id,owner.session.id,variant.id,JSON.stringify(data.books),price])).rows[0];}else row=(await query('INSERT INTO keepsakes_book_drafts(owner_hash,photo_session_id,variant_id,audience,books,price_snapshot) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[owner.owner,owner.session.id,variant.id,owner.audience,JSON.stringify(data.books),price])).rows[0];
+ let row;if(data.id){const existing=(await query('SELECT * FROM keepsakes_book_drafts WHERE id=$1 AND owner_hash=$2 FOR UPDATE',[data.id,owner.owner])).rows[0];if(!existing)throw denied();if((await query('SELECT 1 FROM keepsakes_book_test_payments WHERE draft_id=$1 AND revision=$2',[existing.id,existing.revision])).rowCount)throw new AppError('Checkout already started for this revision.',409,'BOOK_CHECKOUT_STARTED');if(existing.status==='ORDERED'||existing.revision!==data.revision)throw new AppError('The book changed. Reload its latest saved revision.',409,'BOOK_CHANGED');row=(await query("UPDATE keepsakes_book_drafts SET photo_session_id=$2,variant_id=$3,books=$4,revision=revision+1,proof_hash=NULL,approved_at=NULL,approved_revision=NULL,status='DRAFT',price_snapshot=$5,updated_at=now() WHERE id=$1 RETURNING *",[data.id,owner.session.id,variant.id,JSON.stringify(data.books),price])).rows[0];}else row=(await query('INSERT INTO keepsakes_book_drafts(owner_hash,photo_session_id,variant_id,audience,books,price_snapshot) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[owner.owner,owner.session.id,variant.id,owner.audience,JSON.stringify(data.books),price])).rows[0];
  await query('INSERT INTO keepsakes_book_revisions(draft_id,revision,configuration,price_snapshot) VALUES($1,$2,$3,$4)',[row.id,row.revision,{variantId:variant.id,books:data.books},price]);return publicDraft(row);
  });
 }
@@ -74,6 +76,60 @@ async function ownedProof(token,draftId){
  if(!draft||draft.books.some(book=>book.photos.some(asset=>!accessible.has(asset))))throw denied();
  const {rows:[proof]}=await query(latestProof,[draftId,draft.revision]);
  return {draft,proof};
+}
+
+const checkoutAddress=z.object({
+ name:z.string().trim().min(1).max(100),addr1:z.string().trim().min(1).max(100),
+ city:z.string().trim().min(1).max(100),state:z.string().regex(/^[A-Z]{2}$/),
+ zip:z.string().regex(/^\d{5}(?:-\d{4})?$/),
+}).strict();
+
+export async function checkoutBookDraft(token,draftId,raw){
+ requiredStaging();
+ const address={...checkoutAddress.parse(raw),country:'US'};
+ return transaction(async()=>{
+  await query('SELECT id FROM keepsakes_book_drafts WHERE id=$1 FOR UPDATE',[draftId]);
+  const {draft,proof}=await ownedProof(token,draftId);
+  if(draft.status!=='APPROVED'||draft.approved_revision!==draft.revision||proof?.response!=='APPROVED'||draft.books.length!==1)
+   throw new AppError('Approve the current proof before checkout.',409,'BOOK_PROOF_REQUIRED');
+  const {rows:[project]}=await query('SELECT p.configured_product_id,v.kind FROM keepsakes_whcc_book_projects p JOIN keepsakes_book_drafts d ON d.id=p.draft_id JOIN keepsakes_book_variants v ON v.id=d.variant_id WHERE p.draft_id=$1 AND p.revision=$2',[draftId,draft.revision]);
+  if(!project)throw new AppError('The WHCC project is unavailable.',409,'WHCC_PROJECT_MISSING');
+  const {rows:[existing]}=await query('SELECT * FROM keepsakes_book_test_payments WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision]);
+  if(existing){
+   const current=await keepsakesStripe('checkout/sessions/'+encodeURIComponent(existing.stripe_session_id));
+   if(current.status==='open'&&current.livemode===false)return {url:existing.checkout_url};
+   throw new AppError(current.payment_status==='paid'?'Test payment received.':'This test checkout is no longer open.',409,'BOOK_CHECKOUT_CLOSED');
+  }
+  const quantity=draft.books[0].copies,product=project.configured_product_id;
+  const quote=await quoteWhccSandboxBook(product,quantity,address),item=quote.items?.[0];
+  const shipping=quote.totalPrice?.subtotals?.shipping;
+  if(quote.validation?.isValidForSubmit!==true||quote.items?.length!==1||item.configuredProductId!==product||
+    item.quantity!==quantity||item.isValidForOrder!==true||shipping?.code!=='USD'||!/^\d{1,6}\.\d{2}$/.test(shipping.value))
+   throw new AppError('WHCC could not price shipping for the approved book.',409,'WHCC_NOT_READY');
+  const shippingCents=Number(shipping.value.replace('.',''));
+  const subtotal=draft.price_snapshot.totalCents;
+  if(!Number.isSafeInteger(subtotal)||subtotal<1||draft.price_snapshot.currency!=='USD')throw denied();
+  const back='https://stagingshop.thelolabooth.com/shop/products/photo-book?kind='+project.kind;
+  const session=await keepsakesStripe('checkout/sessions',{
+   mode:'payment',success_url:back,cancel_url:back,
+   'payment_method_types[0]':'card','billing_address_collection':'required','automatic_tax[enabled]':'true',
+   'metadata[lola_book]':draftId,'metadata[revision]':String(draft.revision),
+   'line_items[0][quantity]':'1','line_items[0][price_data][currency]':'usd',
+   'line_items[0][price_data][tax_behavior]':'exclusive',
+   'line_items[0][price_data][unit_amount]':String(subtotal),
+   'line_items[0][price_data][product_data][name]':'LOLA Keepsakes — approved proof (test)',
+   'shipping_address_collection[allowed_countries][0]':'US',
+   'shipping_options[0][shipping_rate_data][type]':'fixed_amount',
+   'shipping_options[0][shipping_rate_data][display_name]':'WHCC Economy',
+   'shipping_options[0][shipping_rate_data][fixed_amount][amount]':String(shippingCents),
+   'shipping_options[0][shipping_rate_data][fixed_amount][currency]':'usd',
+  },'lola-book-test-'+draftId+'-'+draft.revision);
+  if(session.livemode!==false||!/^cs_test_/.test(session.id||'')||URL.parse(session.url||'')?.origin!=='https://checkout.stripe.com')
+   throw new AppError('Stripe did not return a test checkout.',502,'BOOK_CHECKOUT_INVALID');
+  await query('INSERT INTO keepsakes_book_test_payments VALUES($1,$2,$3,$4,$5,$6,$7)',
+   [draftId,draft.revision,session.id,session.url,subtotal,shippingCents,encryptSecretJson(address)]);
+  return {url:session.url};
+ });
 }
 
 export async function bookProofStatus(token,draftId){

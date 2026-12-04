@@ -78,6 +78,7 @@ keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandl
 }));
 keepsakesPublicRouter.get('/books/drafts',wrap(r=>books.listBookDrafts(photoBearer(r))));
 keepsakesPublicRouter.post('/books/drafts',wrap(r=>books.saveBookDraft(photoBearer(r),r.body)));
+keepsakesPublicRouter.post('/books/drafts/:id/checkout',wrap(r=>books.checkoutBookDraft(photoBearer(r),id.parse(r.params.id),r.body)));
 keepsakesPublicRouter.get('/books/drafts/:id/proof',wrap(r=>books.bookProofStatus(photoBearer(r),id.parse(r.params.id))));
 keepsakesPublicRouter.get('/books/drafts/:id/proof/:version',asyncHandler(async(req,res)=>{
  const bytes=await books.downloadBookProof(photoBearer(req),id.parse(req.params.id),z.coerce.number().int().min(1).max(2).parse(req.params.version));
