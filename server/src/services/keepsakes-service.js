@@ -1,4 +1,4 @@
-import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
+import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,eventKeepsakesLiveEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
 import {allocateKeepsakesDiscount,itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
 import {refundedOrderHold,remainingItemUnits} from '../../../shared/keepsakes-refunds.js';
@@ -80,7 +80,10 @@ export async function availableProducts(scope){
 }
 export async function keepsakesView(type,token){
  const scope=await keepsakesScope(type,token),{settings,products}=await availableProducts(scope);
- return {album:{id:scope.albumId,title:scope.grant.title},enabled:settings.enabled,
+ const eventShopLive = settings.enabled && eventKeepsakesLiveEnabled() && Boolean((await query(
+  'SELECT 1 FROM gallery_albums WHERE id=$1 AND keepsakes_store_live AND EXISTS (SELECT 1 FROM keepsakes_event_samples WHERE album_id=$1 AND enabled)',[scope.albumId]
+ )).rowCount);
+ return {album:{id:scope.albumId,title:scope.grant.title},enabled:settings.enabled,eventShopLive,
  assets:scope.assets.map(a=>({id:a.id,mediaId:a.media_id,label:a.label,kind:a.kind,width:a.width,height:a.height,orientation:a.width>a.height?'landscape':'portrait',url:`/api/keepsakes/access/${type}/${token}/assets/${a.id}`,digitalEligible:settings.originalSales&&a.digital_eligible&&!a.included,included:a.included,merchandiseEligible:a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)})),
  products:products.map(p=>({id:p.id,title:p.title,category:p.category,provider:p.provider,retailCents:p.retail_cents,currency:p.currency,variants:p.variants,available:true})),readiness:keepsakesReadiness()};
 }
