@@ -1,3 +1,4 @@
+import {digitalEditSourceAllowed} from '../../../shared/keepsakes-photo-access.js';
 import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
 import {allocateKeepsakesDiscount,itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
@@ -50,7 +51,7 @@ export async function keepsakesScope(type,token){
   return {albumId:assets[0]?.albumId,scopeHash:keepsakesHash(`session:${token}`),session,settingsByAlbum,
    assets:assets.map(a=>{const settings=settingsByAlbum.get(a.albumId);return {...a,
     allowedProductIds:settings.enabled?settings.productIds:[],
-    digital_eligible:settings.enabled&&a.merchandise_eligible&&((['ORIGINAL','PROCESSED'].includes(a.kind)&&!a.branded)||(a.kind==='BRANDED_STRIP'&&a.branded)),
+    digital_eligible:digitalEditSourceAllowed(a,settings),
     merchandise_eligible:settings.enabled&&a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)};})};
  }
  const resolved=type==='photo'?await resolvePhotoLink(token):{grant:await resolveGalleryToken(type==='p'?'PERSON':type==='a'?'ALBUM':'INVALID',token)};

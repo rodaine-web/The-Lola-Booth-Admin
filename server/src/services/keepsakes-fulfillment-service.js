@@ -197,9 +197,39 @@ export async function queueKeepsakesNotification(orderId,milestone='CONFIRMATION
  if(['DRAFT','FAILED'].includes(communication.status))return (await sendCommunication(communication.id)).communication;
  return communication;
 }
+async function notifyDigitalEditingTeam(){
+ if(keepsakesMode()!=='LIVE'||process.env.PRODUCTION_EMAIL_ENABLED!=='true')return;
+ const recipient='info@thelolabooth.com';
+ const {rows}=await query(`SELECT o.id, array_agg(o.snapshot->'items'->f.item_index->'product'->>'title' ORDER BY f.item_index) AS titles
+  FROM keepsakes_orders o JOIN keepsakes_fulfillments f ON f.order_id=o.id
+  LEFT JOIN communications c ON c.idempotency_key='keepsakes:'||o.id::text||':EDITING_TEAM'
+  WHERE o.mode='LIVE' AND o.paid_at IS NOT NULL AND o.refunded_cents=0
+   AND o.status NOT IN('CANCELLED','REFUND_PENDING','REFUNDED','REQUIRES_REVIEW')
+   AND f.provider='DIGITAL_EDIT' AND f.status='EDITING'
+   AND (c.id IS NULL OR (c.status IN ('DRAFT','FAILED') AND c.failure_code IS DISTINCT FROM 'DELIVERY_OUTCOME_UNKNOWN'))
+  GROUP BY o.id ORDER BY o.paid_at LIMIT 10`);
+ for(const order of rows){
+  const reference=order.id.slice(0,8).toUpperCase();
+  const subject=`Digital keepsake ready for editing · #${reference}`;
+  const body=`Payment was received for order #${reference}.\n\n${order.titles.join('\n')}\n\nOpen the order in Production Admin to download the selected sources and upload the finished edits.`;
+  const url=`https://admin.thelolabooth.com/sales/keepsakes?tab=orders&order=${order.id}`;
+  try{
+   const {rows:[message]}=await query(`INSERT INTO communications(type,channel,direction,subject,recipient,rendered_body,rendered_html,message_summary,status,send_mode,idempotency_key,trigger_key)
+    VALUES('EMAIL','EMAIL','OUTBOUND',$1,$2,$3,$4,$3,'DRAFT','SEND_NOW',$5,'KEEPSAKES_TRANSACTIONAL')
+    ON CONFLICT(idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
+    RETURNING id,status,failure_code`,[subject,recipient,body,brandedEmailHtml(body,{ctaLabel:'Open editing order',ctaUrl:url,hideCopyLinks:true}),`keepsakes:${order.id}:EDITING_TEAM`]);
+   if(['DRAFT','FAILED'].includes(message.status)&&message.failure_code!=='DELIVERY_OUTCOME_UNKNOWN')await sendCommunication(message.id);
+  }catch(error){
+   await query("INSERT INTO keepsakes_events(order_id,action,provider_event_id,details) VALUES($1,'notification_requires_review',$2,$3) ON CONFLICT DO NOTHING",
+    [order.id,`notification-review:${order.id}:EDITING_TEAM`,JSON.stringify({code:error.code||'NOTIFICATION_ERROR'})]);
+  }
+ }
+}
+
 export async function processKeepsakesNotifications(){
  if(!keepsakesEnabled()||process.env.KEEPSAKES_FULFILLMENT_ENABLED!=='true'||(keepsakesMode()==='TEST'?!process.env.KEEPSAKES_TEST_EMAIL_ALLOWLIST:process.env.KEEPSAKES_LIVE_EMAILS_ENABLED!=='true'))return [];
  if(!(await query("SELECT to_regclass('keepsakes_orders') table_name")).rows[0].table_name)return [];
+ await notifyDigitalEditingTeam();
  // Catch up paid orders that predate milestone support; derive physical states
  // from actual fulfillment jobs, rather than guessing from an order label.
  for(const order of (await query(`SELECT id FROM keepsakes_orders WHERE mode='${keepsakesMode()}' AND paid_at IS NOT NULL AND (refunded_cents=0 OR (item_refunds_managed AND refunded_cents<total_cents)) AND status NOT IN('CANCELLED','REFUND_PENDING','REFUNDED') AND NOT EXISTS(SELECT 1 FROM keepsakes_order_milestones m WHERE m.order_id=keepsakes_orders.id AND m.kind='CONFIRMATION') ORDER BY created_at LIMIT 100`)).rows)await syncKeepsakesOrder(order.id);
