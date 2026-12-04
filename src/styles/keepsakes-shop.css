@@ -81,3 +81,47 @@
 .lola-bound-offers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:24px 0}
 .lola-bound-offers article{background:#fcf8f0;border:1px solid #d1c5b4;padding:clamp(14px,3vw,28px)}
 @media(max-width:580px){.lola-bound-offers{grid-template-columns:1fr}}
+
+.lola-gallery-shell{background:#faf6ef}
+.lola-gallery-masthead{width:min(1080px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 0 15px;border-bottom:1px solid #cdbfa9}
+.lola-gallery-masthead .lola-gallery-wordmark{font:600 clamp(17px,3vw,23px)/1 'Lola Editorial',Georgia,serif;letter-spacing:.16em;text-decoration:none}
+.lola-gallery-masthead nav{display:flex;gap:22px;font-family:Georgia,serif}
+.lola-gallery-masthead nav a{text-decoration:none}
+.lola-gallery-masthead nav a:hover{text-decoration:underline}
+.lola-shop .lola-event-library,.lola-shop .lola-memory-viewer{width:min(1080px,calc(100% - 40px));max-width:none;margin:0 auto;padding:24px 0 42px;text-align:left}
+.lola-event-library h1{margin:12px 0 8px}
+.lola-event-library .lola-event-intro{font:italic 18px/1.4 Georgia,serif;margin:0 0 22px}
+.lola-event-library .lola-event-card{margin:0 0 16px;padding:8px;gap:24px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);border-radius:3px}
+.lola-event-library .lola-event-card img{height:180px;object-fit:cover}
+.lola-event-library .lola-event-card h2{margin:0 0 9px}
+.lola-event-library .lola-event-card p{margin:0 0 7px}
+.lola-event-library .lola-event-card .shop-button{margin-top:6px}
+.lola-shop .lola-gallery-back{display:inline-block;padding:0;border:0;background:none;color:#674b26;font:15px/1.5 Georgia,serif;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.lola-viewer-heading{display:flex;justify-content:space-between;align-items:baseline;gap:16px;margin:12px 0 18px}
+.lola-viewer-heading h1{font-size:clamp(28px,4.2vw,48px);margin:0 0 5px}
+.lola-viewer-heading div p,.lola-viewer-heading .lola-viewer-count{margin:0;font:15px/1.45 Georgia,serif}
+.lola-viewer-heading .lola-viewer-count{font-style:italic;white-space:nowrap}
+.lola-memory-viewer .lola-photo-stage{width:100%;margin:0 auto 16px;grid-template-columns:42px minmax(0,1fr) 42px;gap:14px}
+.lola-memory-viewer[data-single="true"] .lola-photo-stage{grid-template-columns:minmax(0,1fr)}
+.lola-memory-viewer .lola-photo-stage img{display:block;justify-self:center;width:auto;max-width:100%;height:auto;max-height:min(52vh,490px);object-fit:contain;border:1px solid #dbcdb8;box-shadow:0 3px 11px #37261220}
+.lola-memory-viewer .lola-photo-stage button{height:42px;border-radius:4px;background:transparent;color:#31251a;cursor:pointer}
+.lola-viewer-actions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:9px;padding:0 0 17px;border-bottom:1px solid #d6c8b4}
+.lola-viewer-actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:43px;padding:8px 13px;border:1px solid #cbbba0;border-radius:4px;color:#241d15;background:transparent;cursor:pointer}
+.lola-viewer-actions button[aria-pressed="true"]{background:#ecdcc2}
+.lola-viewer-actions button.lola-order-keepsakes{background:#76551d;border-color:#76551d;color:#fff;font-weight:600;padding-inline:17px}
+.lola-viewer-actions button.lola-order-keepsakes:hover{background:#604515;border-color:#604515}
+.lola-memory-viewer .lola-viewer-notice{margin:9px 0 0}
+.lola-memory-viewer .lola-photo-thumbnails{width:100%;margin:14px 0 0;padding:2px}
+@media(max-width:580px){
+ .lola-gallery-masthead,.lola-shop .lola-event-library,.lola-shop .lola-memory-viewer{width:calc(100% - 24px)}
+ .lola-gallery-masthead nav{gap:12px}
+ .lola-viewer-heading{gap:9px}
+ .lola-memory-viewer .lola-photo-stage{grid-template-columns:34px minmax(0,1fr) 34px;gap:5px}
+ .lola-memory-viewer .lola-photo-stage button{padding:4px}
+ .lola-memory-viewer .lola-photo-stage img{max-height:48vh}
+ .lola-viewer-actions{gap:6px}
+ .lola-viewer-actions button{padding-inline:8px}
+ .lola-viewer-actions button.lola-order-keepsakes{flex-basis:100%}
+ .lola-event-library .lola-event-card{grid-template-columns:1fr;gap:10px;padding:8px 8px 14px}
+ .lola-event-library .lola-event-card img{height:150px}
+}
