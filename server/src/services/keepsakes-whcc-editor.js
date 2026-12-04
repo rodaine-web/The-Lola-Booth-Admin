@@ -1,9 +1,55 @@
+import crypto from 'node:crypto';
+import {env} from '../config/env.js';
+import {sessionAssetsForBookDraft} from './keepsakes-photo-access-service.js';
+import {verifiedGalleryBytes} from './gallery-media-delivery.js';
 import {query,transaction} from '../db/pool.js';
 import {AppError} from '../utils/errors.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 
 const api='https://apis-stage.whcc.com/api/v1/commerce/configured-products';
 const adminReturn='https://stagingadmin.thelolabooth.com/sales/keepsakes?tab=books';
+
+const photoOrigin='https://stagingapi.thelolabooth.com';
+const photoLifetimeSeconds=20*60;
+const unavailable=()=>new AppError('The WHCC test photo is unavailable.',404,'WHCC_PHOTO_UNAVAILABLE');
+
+function photoSignature(draftId,revision,assetId,expires){
+ if(!process.env.INTEGRATION_SECRET_KEY&&!process.env.JWT_SECRET)throw unavailable();
+ return crypto.createHmac('sha256',env.integrationSecretKey)
+  .update(`whcc-test-photo:${draftId}:${revision}:${assetId}:${expires}`).digest('base64url');
+}
+
+async function authorizedDraftPhotos(draft){
+ const {assets}=await sessionAssetsForBookDraft(draft.photo_session_id);
+ const photographs=new Map(assets.filter(item=>
+  item.kind!=='EXTRACTED_CROP'&&(draft.audience==='CLIENT'||item.merchandise_eligible)&&
+  ['image/jpeg','image/png'].includes(item.mime_type)
+ ).map(item=>[item.id,item]));
+ if(draft.books.length!==1||!draft.books[0].photos?.length||draft.books[0].photos.some(id=>!photographs.has(id))){
+  throw new AppError('Refresh the draft with authorized JPEG or PNG photos before opening WHCC.',422,'WHCC_PHOTOS_UNAVAILABLE');
+ }
+ return photographs;
+}
+
+export async function whccDraftPhoto({draftId,revision,assetId,expires,signature}){
+ const now=Math.floor(Date.now()/1000);
+ if(process.env.APP_ENV!=='staging'||expires<=now||expires>now+photoLifetimeSeconds||!/^[A-Za-z0-9_-]{43}$/.test(signature))throw unavailable();
+ const expected=photoSignature(draftId,revision,assetId,expires);
+ if(!crypto.timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))throw unavailable();
+ async function currentAsset(){
+  const {rows:[draft]}=await query("SELECT books,audience,photo_session_id FROM keepsakes_book_drafts WHERE id=$1 AND revision=$2 AND status<>'ORDERED'",[draftId,revision]);
+  if(!draft?.books[0]?.photos?.includes(assetId))throw unavailable();
+  const asset=(await authorizedDraftPhotos(draft)).get(assetId);
+  if(!asset)throw unavailable();
+  return asset;
+ }
+ const asset=await currentAsset();
+ const bytes=await verifiedGalleryBytes(asset,async()=>{
+  const current=await currentAsset();
+  if(current.checksum!==asset.checksum)throw unavailable();
+ });
+ return {bytes,mime:asset.mime_type};
+}
 
 async function whcc(path,body,request){
  const key=process.env.WHCC_TEST_API_KEY;
@@ -21,7 +67,7 @@ async function whcc(path,body,request){
 export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
  assertKeepsakesManager(user);
  const project=await transaction(async()=>{
-  const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.books,v.kind,v.provider,v.provider_product_id,v.verified_at,v.specification
+  const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.books,d.audience,d.photo_session_id,v.kind,v.provider,v.provider_product_id,v.verified_at,v.specification
    FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id
    WHERE d.id=$1 FOR UPDATE OF d`,[draftId]);
   if(!draft)throw new AppError('Book draft unavailable.',404,'NOT_FOUND');
@@ -32,7 +78,14 @@ export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
   }
   const {rows:[saved]}=await query('SELECT configured_product_id FROM keepsakes_whcc_book_projects WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision]);
   if(saved)return saved.configured_product_id;
-  const result=await whcc('',{configuredProducts:[{productId:expected,selections}]},request);
+  await authorizedDraftPhotos(draft);
+  const expires=Math.floor(Date.now()/1000)+photoLifetimeSeconds;
+  const images=draft.books[0].photos.map(assetId=>{
+   const signature=photoSignature(draftId,draft.revision,assetId,expires);
+   const url=`${photoOrigin}/api/keepsakes/books/whcc-assets/${draftId}/${draft.revision}/${assetId}?expires=${expires}&signature=${signature}`;
+   return {url};
+  });
+  const result=await whcc('',{configuredProducts:[{productId:expected,selections,images}]},request);
   const id=result.items?.[0]?.configuredProductId;
   if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw new AppError('WHCC did not return a configured product.',502,'WHCC_EDITOR_FAILED');
   await query('INSERT INTO keepsakes_whcc_book_projects(draft_id,revision,configured_product_id) VALUES($1,$2,$3)',[draftId,draft.revision,id]);

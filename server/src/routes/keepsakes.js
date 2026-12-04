@@ -45,6 +45,15 @@ export const keepsakesPublicRouter=Router();
 keepsakesPublicRouter.use((_req,_res,next)=>{try{shop.assertKeepsakes();next();}catch(e){next(e);}},noCache);
 keepsakesPublicRouter.use(rateLimit({windowMs:60000,limit:90,standardHeaders:true,legacyHeaders:false,skip:req=>req.method==='GET'&&/^\/photos\/assets\/[\w-]+$/.test(req.path)}));
 keepsakesPublicRouter.use('/photos/assets',rateLimit({windowMs:60000,limit:600,standardHeaders:true,legacyHeaders:false}));
+keepsakesPublicRouter.get('/books/whcc-assets/:draftId/:revision/:assetId',asyncHandler(async(req,res)=>{
+ const {whccDraftPhoto}=await import('../services/keepsakes-whcc-editor.js');
+ const {bytes,mime}=await whccDraftPhoto({
+  draftId:id.parse(req.params.draftId),revision:z.coerce.number().int().positive().parse(req.params.revision),
+  assetId:id.parse(req.params.assetId),expires:z.coerce.number().int().positive().parse(req.query.expires),
+  signature:z.string().max(43).parse(req.query.signature),
+ });
+ res.type(mime).send(bytes);
+}));
 keepsakesPublicRouter.get('/books/variants',wrap(r=>books.bookVariants(r.get('Authorization')?photoBearer(r):null)));
 keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandler(async(req,res)=>{
  const artwork=await books.bookPageArtwork(photoBearer(req),id.parse(req.params.albumId),z.enum(['portrait','landscape']).parse(req.params.orientation));
