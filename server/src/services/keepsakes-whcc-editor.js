@@ -1,3 +1,5 @@
+import {keepsakesStripe} from './keepsakes-service.js';
+import {decryptSecretJson} from './integration-secrets.js';
 import crypto from 'node:crypto';
 import {env} from '../config/env.js';
 import {sessionAssetsForBookDraft} from './keepsakes-photo-access-service.js';
@@ -119,10 +121,20 @@ export async function readWhccTestEditor(draftId,user,{request=fetch}={}){
 }
 
 
+export function quoteWhccSandboxBook(configuredProductId,quantity,address){
+ return whcc('/commerce/submissions/calculate',bookPayload(configuredProductId,quantity,address),fetch);
+}
+
+function bookPayload(configuredProductId,quantity,address){
+ return {items:[{configuredProductId,quantity}],
+  shipping:{type:'dropship',priority:'dropship_lowest_cost',address}};
+}
+
 export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
  assertKeepsakesManager(user);
+ if(process.env.APP_ENV!=='staging')throw unavailable();
  return transaction(async()=>{
-  const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.approved_revision,p.configured_product_id,p.sandbox_submission_id
+  const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.approved_revision,p.configured_product_id,p.sandbox_submission_id,d.books
    FROM keepsakes_book_drafts d JOIN keepsakes_whcc_book_projects p ON p.draft_id=d.id AND p.revision=d.revision
    WHERE d.id=$1 FOR UPDATE OF d,p`,[draftId]);
   if(!draft||draft.status!=='APPROVED'||draft.approved_revision!==draft.revision){
@@ -130,12 +142,22 @@ export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
   }
   if(draft.sandbox_submission_id)return {submissionId:draft.sandbox_submission_id};
   const id=draft.configured_product_id;
-  const payload={
-   items:[{configuredProductId:id}],
-   shipping:{type:'dropship',priority:'dropship_lowest_cost',address:{
-    name:'LOLA Sandbox Test',addr1:'3005 Eagandale Place',city:'Eagan',state:'MN',zip:'55121',country:'US',
-   }},
-  };
+  const {rows:[payment]}=await query('SELECT * FROM keepsakes_book_test_payments WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision]);
+  if(!payment)throw new AppError('Complete Stripe test checkout for this revision first.',409,'WHCC_PAYMENT_REQUIRED');
+  const stripe=await keepsakesStripe('checkout/sessions/'+encodeURIComponent(payment.stripe_session_id));
+  if(stripe.livemode!==false||stripe.payment_status!=='paid'||stripe.status!=='complete'||stripe.currency!=='usd'||
+    stripe.amount_subtotal!==payment.subtotal_cents||stripe.total_details?.amount_shipping!==payment.shipping_cents||
+    stripe.automatic_tax?.status!=='complete'||stripe.metadata?.lola_book!==draftId||
+    stripe.metadata?.revision!==String(draft.revision)){
+   throw new AppError('Stripe has not confirmed the matching test payment.',409,'WHCC_PAYMENT_REQUIRED');
+  }
+  const address=decryptSecretJson(payment.address_ciphertext);
+  const collected=stripe.collected_information?.shipping_details?.address;
+  const match=(a,b)=>Boolean(a&&b)&&a.trim().toLowerCase()===b.trim().toLowerCase();
+  if(!collected||collected.line2||![[collected.line1,address.addr1],[collected.city,address.city],
+   [collected.state,address.state],[collected.postal_code,address.zip],[collected.country,address.country]].every(([a,b])=>match(a,b)))
+   throw new AppError('Stripe shipping must match the quoted address before fulfillment.',409,'WHCC_SHIPPING_MISMATCH');
+  const payload=bookPayload(id,draft.books[0].copies,address);
   const quote=await whcc('/commerce/submissions/calculate',payload,request);
   if(quote.validation?.isValidForSubmit!==true||quote.items?.length!==1||quote.items[0].configuredProductId!==id||quote.items[0].isValidForOrder!==true){
    throw new AppError('WHCC has not accepted this project configuration for ordering.',409,'WHCC_NOT_READY');

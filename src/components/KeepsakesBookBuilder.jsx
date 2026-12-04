@@ -47,6 +47,21 @@ function BookProofReview({draft,commerce}){
  return <article className="shop-find-form">
   <h3>{draft.books[0]?.title||'Keepsake proof'}</h3>
   <button disabled={busy} onClick={()=>act(load)}>Check proof status</button>
+  {proof?.response==='APPROVED'&&<form onSubmit={event=>{
+   event.preventDefault();
+   const address=Object.fromEntries(new FormData(event.currentTarget));
+   address.state=address.state.trim().toUpperCase();
+   act(async()=>{const result=await commerce('drafts/'+draft.id+'/checkout',address);window.location.assign(result.url);});
+  }}>
+   <p>Use the same US shipping address in Stripe test checkout.</p>
+   <label>Recipient name<input name="name" required /></label>
+   <label>Street address<input name="addr1" required /></label>
+   <label>City<input name="city" required /></label>
+   <label>State<input name="state" maxLength={2} required /></label>
+   <label>ZIP code<input name="zip" required /></label>
+   <button disabled={busy}>Open Stripe test checkout</button>
+  </form>}
+
   {error&&<p role="alert">{error}</p>}
   {current&&!proof&&<p role="status">Lola is preparing your proof.</p>}
   {proof&&<>
@@ -110,7 +125,7 @@ function KeepsakePhotoSelection({kind}){
     }}/> Photo {index+1}</label>}
    </article>)}</div>
    {review?<><button onClick={()=>setReview(false)} disabled={busy}>Edit selection</button> <button className="shop-button" disabled={!variant||busy||Boolean(draft)} onClick={save}>{busy?'Saving…':'Save selection'}</button>
-    {draft&&<p role="status">Selection saved. Checkout will be available once the supplier setup is complete.</p>}
+    {draft&&<p role="status">Selection saved. Check proof status to review your design and continue once it is approved.</p>}
     {!variant&&<p role="status">This pricing option is still being configured in staging.</p>}</>
     :<button className="shop-button" disabled={choices.length<minimum||choices.length>maximum} onClick={()=>setReview(true)}>Review selection</button>}
   </>}
