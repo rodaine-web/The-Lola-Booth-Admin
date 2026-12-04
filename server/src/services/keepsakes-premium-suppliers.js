@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import {AppError} from '../utils/errors.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 const pathPart=value=>{if(!/^[a-zA-Z0-9_.,×x-]{1,400}$/.test(value||''))throw new AppError('Choose a product from the supplier catalogue.',422,'SUPPLIER_PRODUCT_INVALID');return encodeURIComponent(value);};
@@ -18,4 +19,45 @@ export async function premiumSupplierCatalogue(provider,options,user,{request=fe
  else if(options.catalog)data=await read(provider,'/v3/catalogs/'+pathPart(options.catalog)+(options.search?'/products:search':''),{request,...(options.search?{body:{limit:50,offset:options.offset||0,attributeFilters:{}}}:{})});
  else data=await read(provider,'/v3/catalogs',{request});
  return {provider,readOnly:true,checkedAt:new Date().toISOString(),data};
+}
+
+
+const productConfigurations=[
+ {ref:'metal-print',size:'4x6',title:'4×6 Metal Print with easel'},
+ {ref:'acrylic-block',size:'4x6',title:'4×6 acrylic block candidate'},
+ {ref:'hardcover-book',size:'8x8',title:'8×8 Hardcover Photo Book'},
+ {ref:'album',size:'10x10',title:'10×10 Event Album'},
+];
+
+export async function whccQualificationCatalogue(user,{request=fetch}={}){
+ assertKeepsakesManager(user);
+ if(process.env.APP_ENV!=='staging')throw new AppError('WHCC qualification is available in staging.',404,'NOT_FOUND');
+ const products=await Promise.all(productConfigurations.map(async product=>{
+  try{
+   const details=await read('WHCC','/v1/catalog/products/'+product.ref,{request});
+   const fields=(details.configuration?.fields||[]).map(field=>({
+    field:field.field,label:field.label||field.field,
+    values:(field.values||[]).filter(value=>value.enabled===true).map(value=>({id:value.id,label:value.label||value.name||value.id})),
+   }));
+   return {...product,completion:details.completion,fields};
+  }catch(error){return {...product,error:error.message};}
+ }));
+ return {products};
+}
+
+export async function qualifyWhccConfiguration(raw,user,{request=fetch}={}){
+ assertKeepsakesManager(user);
+ if(process.env.APP_ENV!=='staging')throw new AppError('WHCC qualification is available in staging.',404,'NOT_FOUND');
+ const input=z.object({ref:z.enum(['metal-print','acrylic-block','hardcover-book','album']),selections:z.record(z.string().regex(/^[a-z0-9_]{1,80}$/),z.string().min(1).max(100))}).strict().parse(raw);
+ const product=productConfigurations.find(item=>item.ref===input.ref);
+ const selections={...input.selections,size:product.size};
+ if(input.ref==='metal-print'){
+  const details=await read('WHCC','/v1/catalog/products/metal-print',{request});
+  const attachedEasel=details.configuration?.fields?.some(field=>field.values?.some(value=>
+   value.enabled===true&&value.id===selections[field.field]&&/easel/i.test([value.id,value.label,value.name].join(' '))
+  ));
+  if(!attachedEasel)throw new AppError('Select a supported easel option for this metal print.',422,'WHCC_EASEL_REQUIRED');
+ }
+ const result=await read('WHCC','/v1/catalog/products/'+input.ref+'/explorer',{body:{selections,quantity:1},request});
+ return {ref:input.ref,selections,status:result.status,price:result.price,invalid:result.invalid,missing:result.missing,createItem:result.createItem};
 }

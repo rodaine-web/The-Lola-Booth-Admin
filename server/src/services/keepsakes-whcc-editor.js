@@ -6,8 +6,8 @@ import {query,transaction} from '../db/pool.js';
 import {AppError} from '../utils/errors.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 
-const api='https://apis-stage.whcc.com/api/v1/commerce';
-const configured='/configured-products';
+const api='https://apis-stage.whcc.com/api/v1';
+const configured='/commerce/configured-products';
 const adminReturn='https://stagingadmin.thelolabooth.com/sales/keepsakes?tab=books';
 
 const photoOrigin='https://stagingapi.thelolabooth.com';
@@ -136,11 +136,11 @@ export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
     name:'LOLA Sandbox Test',addr1:'3005 Eagandale Place',city:'Eagan',state:'MN',zip:'55121',country:'US',
    }},
   };
-  const quote=await whcc('/submissions/calculate',payload,request);
+  const quote=await whcc('/commerce/submissions/calculate',payload,request);
   if(quote.validation?.isValidForSubmit!==true||quote.items?.length!==1||quote.items[0].configuredProductId!==id||quote.items[0].isValidForOrder!==true){
    throw new AppError('WHCC has not accepted this project configuration for ordering.',409,'WHCC_NOT_READY');
   }
-  const result=await whcc('/submissions',payload,request,`lola-sandbox-book-${draftId}-${draft.revision}`);
+  const result=await whcc('/commerce/submissions',payload,request,`lola-sandbox-book-${draftId}-${draft.revision}`);
   if(typeof result.id!=='string'||!/^[A-Za-z0-9_-]{1,120}$/.test(result.id))throw new AppError('WHCC returned an invalid submission reference.',502,'WHCC_EDITOR_FAILED');
   await query('UPDATE keepsakes_whcc_book_projects SET sandbox_submission_id=$3 WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision,result.id]);
   return {submissionId:result.id};
@@ -152,8 +152,18 @@ export async function readWhccSandboxBook(draftId,user,{request=fetch}={}){
  const {rows:[project]}=await query(`SELECT p.sandbox_submission_id FROM keepsakes_whcc_book_projects p
   JOIN keepsakes_book_drafts d ON d.id=p.draft_id AND d.revision=p.revision WHERE d.id=$1`,[draftId]);
  if(!project?.sandbox_submission_id)throw new AppError('This draft has no WHCC test submission.',404,'WHCC_SUBMISSION_MISSING');
- const result=await whcc('/submissions/'+encodeURIComponent(project.sandbox_submission_id),null,request);
- return {submissionId:project.sandbox_submission_id,status:result.status,orders:(result.orders||[]).map(order=>({
-  confirmationId:order.confirmationId,status:order.status,
- }))};
+ const result=await whcc('/commerce/submissions/'+encodeURIComponent(project.sandbox_submission_id),null,request);
+ const orders=(result.orders||[]).map(order=>({confirmationId:order.confirmationId,status:order.status,orderNumber:order.orderNumber}));
+ let fulfillment=[];
+ if(orders.length){
+  const list=await whcc('/fulfillment/orders?sourceOrderId='+encodeURIComponent(project.sandbox_submission_id),null,request);
+  fulfillment=await Promise.all((list.items||[]).slice(0,10).map(async item=>{
+   const orderId=item.links?.self?.match(/^\/api\/v1\/fulfillment\/orders\/(FO_[A-Za-z0-9]{14}|\d{1,22})$/)?.[1];
+   const detail=orderId?await whcc('/fulfillment/orders/'+orderId,null,request):item;
+   return {orderNumber:detail.orderNumber,status:detail.status,shipments:(detail.shipments||[]).map(shipment=>({
+    carrier:shipment.carrier,shippingMethod:shipment.shippingMethod,trackingNumber:shipment.trackingNumber,
+   }))};
+  }));
+ }
+ return {submissionId:project.sandbox_submission_id,status:result.status,orders,fulfillment};
 }
