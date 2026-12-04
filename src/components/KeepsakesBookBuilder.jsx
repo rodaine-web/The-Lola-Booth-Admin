@@ -67,13 +67,11 @@ function BookProofReview({draft,commerce}){
   {proof&&<>
    <p role="status">{proof.response==='APPROVED'?'Proof approved':proof.response==='REVISION_REQUESTED'?'Revision requested':`Proof ${proof.version} is ready`}</p>
    <button disabled={busy} onClick={()=>act(()=>download(proof.version))}>Download PDF proof</button>
-   {!proof.response&&<>
-    <button disabled={busy} onClick={()=>act(()=>respond('APPROVED'))}>Approve proof</button>
-    {proof.version===1&&<form onSubmit={e=>{e.preventDefault();act(()=>respond('REVISION_REQUESTED'));}}>
+   {!proof.response&&<button disabled={busy} onClick={()=>act(()=>respond('APPROVED'))}>Approve proof</button>}
+   {(!proof.response||proof.response==='APPROVED')&&proof.version===1&&<form onSubmit={e=>{e.preventDefault();act(()=>respond('REVISION_REQUESTED'));}}>
      <label>Requested changes<textarea value={note} maxLength={1500} required onChange={e=>setNote(e.target.value)}/></label>
      <button disabled={busy||!note.trim()}>Request revision</button>
     </form>}
-   </>}
   </>}
  </article>;
 }
