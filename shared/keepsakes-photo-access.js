@@ -6,7 +6,7 @@ export function normalizePhotoLookup(channel,value){
  if(digits.length===10&&!text.startsWith('+'))digits='1'+digits;
  return /^[1-9]\d{7,14}$/.test(digits)?'+'+digits:null;
 }
-export const isBrandedEditSource=asset=>asset.branded&&['BRANDED_STRIP','COMPOSITE'].includes(asset.kind);
+export const isBrandedEditSource=asset=>asset.branded&&(asset.kind==='BRANDED_STRIP'||asset.kind==='COMPOSITE'&&!asset.sessionId&&!asset.session_id);
 export function digitalEditSourceAllowed(asset,settings){
  return settings?.enabled===true&&asset.merchandise_eligible===true&&(
   !asset.branded&&['ORIGINAL','PROCESSED'].includes(asset.kind)||
@@ -16,7 +16,9 @@ export function photoSourceForProduct(product,assets,selectedId){
  const selected=assets.find(a=>a.id===selectedId)||(!selectedId&&assets.length===1?assets[0]:null);
  if(!selected)return {asset:null,reason:'Choose your photo first.'};
  const related=assets.filter(a=>a.sessionId&&a.sessionId===selected.sessionId||a.id===selected.id);
- const originals=related.filter(a=>!a.branded&&['ORIGINAL','PROCESSED'].includes(a.kind)),strips=related.filter(isBrandedEditSource);
+ const originals=related.filter(a=>!a.branded&&['ORIGINAL','PROCESSED'].includes(a.kind)),branded=related.filter(isBrandedEditSource);
+ const explicitStrips=branded.filter(asset=>asset.kind==='BRANDED_STRIP');
+ const strips=explicitStrips.length?explicitStrips:branded;
  const original=originals.find(a=>a.id===selected.id)||(originals.length===1?originals[0]:undefined);
  const strip=strips.find(a=>a.id===selected.id)||(strips.length===1?strips[0]:undefined);
  if(product.source==='ORIGINAL_UNBRANDED')return {asset:original,reference:selected,reason:original?'':'This edit needs an original photo without the event frame or overlay. Only a branded image is available for this moment, or you need to choose the specific original photo to edit.'};
