@@ -121,8 +121,31 @@ export async function readWhccTestEditor(draftId,user,{request=fetch}={}){
 }
 
 
-export function quoteWhccSandboxBook(configuredProductId,quantity,address){
- return whcc('/commerce/submissions/calculate',bookPayload(configuredProductId,quantity,address),fetch);
+export const whccSandboxAddress=Object.freeze({
+ name:'LOLA Sandbox Test',addr1:'3005 Eagandale Place',city:'Eagan',state:'MN',zip:'55121',country:'US',
+});
+
+export function validateWhccBookQuote(quote,configuredProductId,quantity){
+ const item=quote.items?.[0];
+ if(quote.items?.length!==1||item.configuredProductId!==configuredProductId||item.quantity!==quantity)
+  throw new AppError('WHCC returned a quote for a different project or quantity.',409,'WHCC_QUOTE_ITEM_MISMATCH');
+ if(quote.validation?.isValidForSubmit!==true||item.isValidForOrder!==true){
+  const codes=[...new Set((Array.isArray(item.validationSummary)?item.validationSummary:[])
+   .filter(entry=>entry.level==='error'&&Number.isSafeInteger(entry.id)).map(entry=>entry.id))].slice(0,8);
+  const suffix=codes.length?' (validation codes: '+codes.join(', ')+')':'';
+  throw new AppError('WHCC has not accepted this project and shipping address for ordering'+suffix+'.',409,'WHCC_NOT_READY');
+ }
+ const shipping=quote.totalPrice?.subtotals?.shipping;
+ const dollars=String(shipping?.value??'');
+ if(shipping?.code!=='USD'||!/^\d{1,6}(?:\.\d{1,2})?$/.test(dollars))
+  throw new AppError('WHCC did not return a USD shipping charge for this address.',409,'WHCC_SHIPPING_QUOTE_MISSING');
+ const [whole,fraction='']=dollars.split('.');
+ return Number(whole)*100+Number(fraction.padEnd(2,'0'));
+}
+
+export async function quoteWhccSandboxBook(configuredProductId,quantity,address,{request=fetch}={}){
+ const quote=await whcc('/commerce/submissions/calculate',bookPayload(configuredProductId,quantity,address),request);
+ return validateWhccBookQuote(quote,configuredProductId,quantity);
 }
 
 function bookPayload(configuredProductId,quantity,address){
@@ -158,10 +181,7 @@ export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
    [collected.state,address.state],[collected.postal_code,address.zip],[collected.country,address.country]].every(([a,b])=>match(a,b)))
    throw new AppError('Stripe shipping must match the quoted address before fulfillment.',409,'WHCC_SHIPPING_MISMATCH');
   const payload=bookPayload(id,draft.books[0].copies,address);
-  const quote=await whcc('/commerce/submissions/calculate',payload,request);
-  if(quote.validation?.isValidForSubmit!==true||quote.items?.length!==1||quote.items[0].configuredProductId!==id||quote.items[0].isValidForOrder!==true){
-   throw new AppError('WHCC has not accepted this project configuration for ordering.',409,'WHCC_NOT_READY');
-  }
+  await quoteWhccSandboxBook(id,draft.books[0].copies,address,{request});
   const result=await whcc('/commerce/submissions',payload,request,`lola-sandbox-book-${draftId}-${draft.revision}`);
   if(typeof result.id!=='string'||!/^[A-Za-z0-9_-]{1,120}$/.test(result.id))throw new AppError('WHCC returned an invalid submission reference.',502,'WHCC_EDITOR_FAILED');
   await query('UPDATE keepsakes_whcc_book_projects SET sandbox_submission_id=$3 WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision,result.id]);

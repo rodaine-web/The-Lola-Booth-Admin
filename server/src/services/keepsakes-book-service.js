@@ -1,5 +1,5 @@
 import {keepsakesStripe} from './keepsakes-service.js';
-import {quoteWhccSandboxBook} from './keepsakes-whcc-editor.js';
+import {quoteWhccSandboxBook,whccSandboxAddress} from './keepsakes-whcc-editor.js';
 import {galleryStorage} from './gallery-storage.js';
 import {verifiedGalleryBytes} from './gallery-media-delivery.js';
 import {premiumSupplierCatalogue} from './keepsakes-premium-suppliers.js';
@@ -57,6 +57,12 @@ export async function uploadBookProof(draftId,revision,bytes,user){
   if(previous&&(previous.response!=='REVISION_REQUESTED'||previous.version!==1)){
    throw new AppError('A new proof requires an open revision request.',409,'BOOK_PROOF_LOCKED');
   }
+  const {rows:[variant]}=await query('SELECT provider FROM keepsakes_book_variants WHERE id=$1',[draft.variant_id]);
+  if(variant?.provider==='WHCC'){
+   const {rows:[project]}=await query('SELECT configured_product_id FROM keepsakes_whcc_book_projects WHERE draft_id=$1 AND revision=$2',[draftId,revision]);
+   if(!project||draft.books.length!==1)throw new AppError('Finish the WHCC sandbox project before uploading the proof.',409,'WHCC_PROJECT_MISSING');
+   await quoteWhccSandboxBook(project.configured_product_id,draft.books[0].copies,whccSandboxAddress);
+  }
   const storage=galleryStorage(), version=previous?2:1;
   const checksum=crypto.createHash('sha256').update(bytes).digest('hex');
   const key=await storage.put(bytes,'application/pdf');
@@ -100,13 +106,7 @@ export async function checkoutBookDraft(token,draftId,raw){
    if(current.status==='open'&&current.livemode===false)return {url:existing.checkout_url};
    throw new AppError(current.payment_status==='paid'?'Test payment received.':'This test checkout is no longer open.',409,'BOOK_CHECKOUT_CLOSED');
   }
-  const quantity=draft.books[0].copies,product=project.configured_product_id;
-  const quote=await quoteWhccSandboxBook(product,quantity,address),item=quote.items?.[0];
-  const shipping=quote.totalPrice?.subtotals?.shipping;
-  if(quote.validation?.isValidForSubmit!==true||quote.items?.length!==1||item.configuredProductId!==product||
-    item.quantity!==quantity||item.isValidForOrder!==true||shipping?.code!=='USD'||!/^\d{1,6}\.\d{2}$/.test(shipping.value))
-   throw new AppError('WHCC could not price shipping for the approved book.',409,'WHCC_NOT_READY');
-  const shippingCents=Number(shipping.value.replace('.',''));
+  const shippingCents=await quoteWhccSandboxBook(project.configured_product_id,draft.books[0].copies,address);
   const subtotal=draft.price_snapshot.totalCents;
   if(!Number.isSafeInteger(subtotal)||subtotal<1||draft.price_snapshot.currency!=='USD')throw denied();
   const back='https://stagingshop.thelolabooth.com/shop/products/photo-book?kind='+project.kind;
@@ -152,12 +152,16 @@ export async function respondToBookProof(token,draftId,raw){
  return transaction(async()=>{
   await query('SELECT id FROM keepsakes_book_drafts WHERE id=$1 FOR UPDATE',[draftId]);
   const {draft,proof}=await ownedProof(token,draftId);
-  if(draft.status!=='REQUIRES_REVIEW'||!proof||proof.response||draft.revision!==input.revision||proof.version!==input.version){
+  const beforeCheckout=input.decision==='REVISION_REQUESTED'&&draft.status==='APPROVED'&&proof?.response==='APPROVED'&&
+   !(await query('SELECT 1 FROM keepsakes_book_test_payments WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision])).rowCount;
+  const awaitingResponse=draft.status==='REQUIRES_REVIEW'&&!proof?.response;
+  if((!awaitingResponse&&!beforeCheckout)||!proof||draft.revision!==input.revision||proof.version!==input.version){
    throw new AppError('This proof changed. Reload the latest proof to continue.',409,'BOOK_PROOF_CHANGED');
   }
   await query('UPDATE keepsakes_book_proofs SET response=$4,revision_note=$5,responded_at=now() WHERE draft_id=$1 AND revision=$2 AND version=$3',
    [draftId,input.revision,input.version,input.decision,input.decision==='REVISION_REQUESTED'?input.note:null]);
   if(input.decision==='APPROVED')await query("UPDATE keepsakes_book_drafts SET status='APPROVED',approved_revision=revision,approved_at=now(),updated_at=now() WHERE id=$1",[draftId]);
+  if(beforeCheckout)await query("UPDATE keepsakes_book_drafts SET status='REQUIRES_REVIEW',approved_revision=NULL,approved_at=NULL,updated_at=now() WHERE id=$1",[draftId]);
   return {saved:true};
  });
 }
