@@ -62,6 +62,12 @@ keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandl
 }));
 keepsakesPublicRouter.get('/books/drafts',wrap(r=>books.listBookDrafts(photoBearer(r))));
 keepsakesPublicRouter.post('/books/drafts',wrap(r=>books.saveBookDraft(photoBearer(r),r.body)));
+keepsakesPublicRouter.get('/books/drafts/:id/proof',wrap(r=>books.bookProofStatus(photoBearer(r),id.parse(r.params.id))));
+keepsakesPublicRouter.get('/books/drafts/:id/proof/:version',asyncHandler(async(req,res)=>{
+ const bytes=await books.downloadBookProof(photoBearer(req),id.parse(req.params.id),z.coerce.number().int().min(1).max(2).parse(req.params.version));
+ res.attachment('Lola-Keepsake-Proof.pdf').type('application/pdf').send(bytes);
+}));
+keepsakesPublicRouter.post('/books/drafts/:id/proof',wrap(r=>books.respondToBookProof(photoBearer(r),id.parse(r.params.id),r.body)));
 keepsakesPublicRouter.get('/catalogue',wrap(()=>keepsakesCoreCatalogue()));
 const photoLookupLimit=rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false});
 const photoBearer=req=>{const token=req.get('Authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];if(!token)throw new AppError('Request a new photo access link.',401,'PHOTO_ACCESS_REQUIRED');return token;};
@@ -289,6 +295,17 @@ keepsakesAdminRouter.get('/editing',wrap(r=>editing.editingJobs(r.user)));
 keepsakesAdminRouter.get('/editing/:id/source/:index',asyncHandler(async(req,res)=>{const file=await editing.editingSource(id.parse(req.params.id),z.coerce.number().int().min(0).max(1).parse(req.params.index),req.user);res.type(file.mime).attachment('Lola-edit-source.jpg').send(file.bytes);}));
 keepsakesAdminRouter.post('/editing/:id/:deliverable',requirePermission('write:operations'),raw({type:['image/jpeg','image/png'],limit:'20mb'}),wrap(r=>editing.completeEditedOutput(id.parse(r.params.id),r.params.deliverable,r.body,r.user)));
 keepsakesAdminRouter.get('/books',wrap(r=>books.bookAdmin(r.user)));
+keepsakesAdminRouter.post('/books/drafts/:id/whcc-test-submission',requirePermission('write:integrations'),wrap(async r=>{
+ const {submitWhccSandboxBook}=await import('../services/keepsakes-whcc-editor.js');
+ return submitWhccSandboxBook(id.parse(r.params.id),r.user);
+}));
+keepsakesAdminRouter.get('/books/drafts/:id/whcc-test-submission',requirePermission('write:integrations'),wrap(async r=>{
+ const {readWhccSandboxBook}=await import('../services/keepsakes-whcc-editor.js');
+ return readWhccSandboxBook(id.parse(r.params.id),r.user);
+}));
+keepsakesAdminRouter.put('/books/drafts/:id/proof/:revision',requirePermission('write:integrations'),raw({type:'application/pdf',limit:'10mb'}),wrap(r=>
+ books.uploadBookProof(id.parse(r.params.id),z.coerce.number().int().positive().parse(r.params.revision),r.body,r.user)
+));
 keepsakesAdminRouter.post('/books/drafts/:id/whcc-editor',requirePermission('write:integrations'),wrap(async r=>{
  const {openWhccTestEditor}=await import('../services/keepsakes-whcc-editor.js');
  return openWhccTestEditor(id.parse(r.params.id),r.user);

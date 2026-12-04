@@ -1,3 +1,5 @@
+import {galleryStorage} from './gallery-storage.js';
+import {verifiedGalleryBytes} from './gallery-media-delivery.js';
 import {premiumSupplierCatalogue} from './keepsakes-premium-suppliers.js';
 import crypto from 'node:crypto';
 import {z} from 'zod';
@@ -37,6 +39,73 @@ export async function saveBookDraft(token,raw){
 }
 const publicDraft=row=>({id:row.id,revision:row.revision,variantId:row.variant_id,books:row.books,price:row.price_snapshot,status:row.status,proofApprovedAt:row.approved_at});
 export async function listBookDrafts(token){const owner=await scope(token);const rows=(await query('SELECT d.* FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id WHERE d.owner_hash=$1 AND ($2::text IS NULL OR v.kind=$2) ORDER BY d.updated_at DESC LIMIT 50',[owner.owner,stagingBooks()&&owner.audience==='GUEST'?'BOOK':null])).rows;const allowed=new Set(owner.assets.map(a=>a.id));return {drafts:rows.filter(r=>r.books.every(b=>b.photos.every(id=>allowed.has(id)))).map(publicDraft)};}
+const latestProof=`SELECT * FROM keepsakes_book_proofs WHERE draft_id=$1 AND revision=$2 ORDER BY version DESC LIMIT 1`;
+const requiredStaging=()=>{if(!stagingBooks())throw denied();};
+
+export async function uploadBookProof(draftId,revision,bytes,user){
+ requiredStaging();
+ assertKeepsakesManager(user);
+ if(!Buffer.isBuffer(bytes)||bytes.length>10*1024*1024||bytes.subarray(0,5).toString()!=='%PDF-'){
+  throw new AppError('Upload a PDF proof up to 10 MB.',422,'BOOK_PROOF_INVALID');
+ }
+ return transaction(async()=>{
+  const {rows:[draft]}=await query('SELECT * FROM keepsakes_book_drafts WHERE id=$1 FOR UPDATE',[draftId]);
+  if(!draft||draft.revision!==revision||draft.status==='ORDERED')throw denied();
+  const {rows:[previous]}=await query(latestProof,[draftId,revision]);
+  if(previous&&(previous.response!=='REVISION_REQUESTED'||previous.version!==1)){
+   throw new AppError('A new proof requires an open revision request.',409,'BOOK_PROOF_LOCKED');
+  }
+  const storage=galleryStorage(), version=previous?2:1;
+  const checksum=crypto.createHash('sha256').update(bytes).digest('hex');
+  const key=await storage.put(bytes,'application/pdf');
+  await query(`INSERT INTO keepsakes_book_proofs(draft_id,revision,version,storage_provider,storage_key,size_bytes,checksum)
+   VALUES($1,$2,$3,$4,$5,$6,$7)`,[draftId,revision,version,storage.provider,key,bytes.length,checksum]);
+  await query("UPDATE keepsakes_book_drafts SET proof_hash=$2,status='REQUIRES_REVIEW',approved_at=NULL,approved_revision=NULL,updated_at=now() WHERE id=$1",[draftId,checksum]);
+  await writeAudit({req:{user},action:'keepsakes_book_proof_uploaded',entity:'keepsakes_book_draft',entityId:draftId,after:{revision,version}});
+  return {version};
+ });
+}
+
+async function ownedProof(token,draftId){
+ requiredStaging();
+ const owner=await scope(token);
+ const {rows:[draft]}=await query('SELECT * FROM keepsakes_book_drafts WHERE id=$1 AND owner_hash=$2',[draftId,owner.owner]);
+ const accessible=new Set(owner.assets.map(asset=>asset.id));
+ if(!draft||draft.books.some(book=>book.photos.some(asset=>!accessible.has(asset))))throw denied();
+ const {rows:[proof]}=await query(latestProof,[draftId,draft.revision]);
+ return {draft,proof};
+}
+
+export async function bookProofStatus(token,draftId){
+ const {draft,proof}=await ownedProof(token,draftId);
+ return {revision:draft.revision,proof:proof?{version:proof.version,response:proof.response,revisionNote:proof.revision_note}:null};
+}
+
+export async function downloadBookProof(token,draftId,version){
+ const {proof}=await ownedProof(token,draftId);
+ if(!proof||proof.version!==version)throw denied();
+ return verifiedGalleryBytes(proof,async()=>{
+  const {proof:current}=await ownedProof(token,draftId);
+  if(!current||current.version!==version||current.checksum!==proof.checksum)throw denied();
+ });
+}
+
+export async function respondToBookProof(token,draftId,raw){
+ const input=z.object({revision:z.number().int().positive(),version:z.number().int().min(1).max(2),decision:z.enum(['APPROVED','REVISION_REQUESTED']),note:z.string().trim().max(1500).optional()}).strict().parse(raw);
+ if(input.decision==='REVISION_REQUESTED'&&(input.version!==1||!input.note))throw new AppError('Add a note for the included revision.',422,'BOOK_REVISION_UNAVAILABLE');
+ return transaction(async()=>{
+  await query('SELECT id FROM keepsakes_book_drafts WHERE id=$1 FOR UPDATE',[draftId]);
+  const {draft,proof}=await ownedProof(token,draftId);
+  if(draft.status!=='REQUIRES_REVIEW'||!proof||proof.response||draft.revision!==input.revision||proof.version!==input.version){
+   throw new AppError('This proof changed. Reload the latest proof to continue.',409,'BOOK_PROOF_CHANGED');
+  }
+  await query('UPDATE keepsakes_book_proofs SET response=$4,revision_note=$5,responded_at=now() WHERE draft_id=$1 AND revision=$2 AND version=$3',
+   [draftId,input.revision,input.version,input.decision,input.decision==='REVISION_REQUESTED'?input.note:null]);
+  if(input.decision==='APPROVED')await query("UPDATE keepsakes_book_drafts SET status='APPROVED',approved_revision=revision,approved_at=now(),updated_at=now() WHERE id=$1",[draftId]);
+  return {saved:true};
+ });
+}
+
 export async function bookPageArtwork(token,albumId,orientation){
  const owner=await scope(token);
  if ((owner.audience!=='CLIENT'&&!eligibleBook(owner)) ||
@@ -47,7 +116,7 @@ export async function bookPageArtwork(token,albumId,orientation){
    ORDER BY approved_at DESC LIMIT 1`,[albumId,`shared-print:${orientation}`]);
  return layout?.artwork;
 }
-export async function bookAdmin(user){assertKeepsakesManager(user);return {variants:(await query('SELECT * FROM keepsakes_book_variants ORDER BY retail_cents,id')).rows,drafts:(await query('SELECT d.id,d.variant_id,d.audience,d.status,d.books,d.revision,d.approved_revision,d.approved_at,d.production_status,d.price_snapshot,d.updated_at,v.label FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id ORDER BY d.updated_at DESC LIMIT 300')).rows,credentials:{whcc:Boolean(process.env.WHCC_TEST_API_KEY),gelato:Boolean(process.env.GELATO_API_KEY)},supplierSafety:{whcc:'TEST_HOST_ONLY',gelato:'CATALOGUE_ONLY_ACCOUNT_UNCONFIRMED',orderSubmissionEnabled:false},workflow:'WHCC requires its hosted Album Editor. Supplier-validated configuration and final proof are required before checkout.'};}
+export async function bookAdmin(user){assertKeepsakesManager(user);return {variants:(await query('SELECT * FROM keepsakes_book_variants ORDER BY retail_cents,id')).rows,drafts:(await query('SELECT d.id,d.variant_id,d.audience,d.status,d.books,d.revision,(SELECT jsonb_build_object('version',p.version,'response',p.response,'note',p.revision_note) FROM keepsakes_book_proofs p WHERE p.draft_id=d.id AND p.revision=d.revision ORDER BY p.version DESC LIMIT 1) AS proof,d.approved_revision,d.approved_at,d.production_status,d.price_snapshot,d.updated_at,v.label FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id ORDER BY d.updated_at DESC LIMIT 300')).rows,credentials:{whcc:Boolean(process.env.WHCC_TEST_API_KEY),gelato:Boolean(process.env.GELATO_API_KEY)},supplierSafety:{whcc:'TEST_HOST_ONLY',gelato:'CATALOGUE_ONLY_ACCOUNT_UNCONFIRMED',orderSubmissionEnabled:false},workflow:'WHCC requires its hosted Album Editor. Supplier-validated configuration and final proof are required before checkout.'};}
 export async function updateBookPrice(id,raw,user){assertKeepsakesManager(user);const data=z.object({retailCents:z.number().int().min(1).max(1000000),reason:z.string().trim().min(10).max(1000)}).strict().parse(raw);return transaction(async()=>{const result=await query('UPDATE keepsakes_book_variants SET retail_cents=$2,updated_at=now() WHERE id=$1 RETURNING id',[id,data.retailCents]);if(!result.rowCount)throw denied();await writeAudit({req:{user},action:'keepsakes_book_price_updated',entity:'keepsakes_book_variant',entityId:id,after:data});return {saved:true};});}
 
 export async function verifyBookMapping(id,raw,user,{request=fetch}={}){
