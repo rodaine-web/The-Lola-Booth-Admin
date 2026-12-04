@@ -1,3 +1,4 @@
+import GalleryBookOffers from './GalleryBookOffers.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router-dom';
 import {ArrowLeft,ArrowRight,Link as LinkIcon,Mail,Phone,LockKeyhole,Heart,Download,Share2} from 'lucide-react';
@@ -77,10 +78,7 @@ export function Memories({journeyBase='/shop',onShop}){
   <span>Private event gallery</span>
   <h1>{album.title}</h1>
   <p>{[date(album),`${photos.length} ${photos.length===1?'photo':'photos'}`].filter(Boolean).join(' · ')}</p>
-  <div className="lola-bound-offers" aria-label="Photo book and album ordering">
-   <article><h2>Photo Book</h2><p>A hardcover collection of your favorite moments. Lola designs the pages and sends a proof.</p><p>$149.99 before shipping</p><button className="shop-button" onClick={()=>openBoundProduct('BOOK')}>Create a photo book</button></article>
-   <article><h2>Premium Event Album</h2><p>A premium layflat album for the whole event. Lola designs the spreads and sends a proof.</p><p>$499.99 before shipping</p><button className="shop-button" onClick={()=>openBoundProduct('ALBUM')}>Start an album</button></article>
-  </div>
+  <GalleryBookOffers onOrder={openBoundProduct}/>
   <div className="shop-filter"><button aria-pressed={!onlyFavorites} onClick={()=>setOnlyFavorites(false)}>All photos</button><button aria-pressed={onlyFavorites} onClick={()=>setOnlyFavorites(true)}>Favorites</button></div>
   <div className="shop-memory-grid">{photos.filter(photo=>!onlyFavorites||favorites.includes(photo.id)).map(photo=><article key={photo.id}>
     <button className="shop-photo-select" aria-label={`Open ${photo.label}`} onClick={()=>setPhotoId(photo.id)}><GuestPhoto asset={photo} alt={photo.label}/></button>

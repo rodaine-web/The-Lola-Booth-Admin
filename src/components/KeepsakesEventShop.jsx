@@ -60,7 +60,7 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
       <p>{descriptions[product.key]||product.description}</p>
       <div className="event-card-action">
         {product.retailCents!=null&&<strong>{price(product.retailCents)}</strong>}
-        <button className="event-store-button" type="button" onClick={()=>start(product.key,choice)}>Personalize <span aria-hidden="true">↗</span></button>
+        <button className="event-store-button" type="button" onClick={()=>start(product.key,choice)}>{product.available?'Personalize':'Preview'} <span aria-hidden="true">↗</span></button>
       </div>
     </div>
   </article>;

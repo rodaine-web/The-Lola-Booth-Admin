@@ -1,0 +1,9 @@
+.gallery-book-offers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0 0 20px}
+.gallery-book-offers article{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:center;margin:0;padding:11px;border:1px solid #d5c9b7;border-radius:6px;background:#fffbf5;color:#241d15;min-width:0}
+.gallery-book-offers img{width:100%;height:152px;display:block;object-fit:cover;border-radius:3px}
+.gallery-book-copy h2{font:600 clamp(22px,2.5vw,30px)/1.06 Georgia,serif;margin:0 0 7px}
+.gallery-book-copy p{font-size:14px;margin:0 0 6px;line-height:1.4}
+.gallery-book-copy a,.gallery-book-copy button{display:inline-block;border:1px solid #76551d;border-radius:4px;background:#76551d;color:#fff;padding:8px 11px;margin-top:4px;text-decoration:none;font:inherit;font-size:13px;cursor:pointer}
+.gallery-book-copy button:disabled{opacity:.6}
+.gallery-book-copy a:hover,.gallery-book-copy button:hover{background:#604515}
+@media(max-width:740px){.gallery-book-offers{grid-template-columns:1fr}.gallery-book-offers img{height:120px}}
