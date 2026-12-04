@@ -13,6 +13,12 @@ test('phone/email normalization and explicit source selection',()=>{
  const more=[...assets,{id:'b2',sessionId:'s',kind:'ORIGINAL',branded:false}];assert.equal(photoSourceForProduct({source:'ORIGINAL_UNBRANDED'},more,'b2').asset.id,'b2');assert.equal(photoSourceForProduct({source:'ORIGINAL_UNBRANDED'},more,'a').asset,undefined,'A composite must not arbitrarily choose one of several source photos');
  assert.equal(photoSourceForProduct({source:'ORIGINAL_UNBRANDED'},assets,'a').asset.id,'b');assert.equal(photoSourceForProduct({source:'BRANDED_STRIP'},assets,'a').asset.id,'c');assert.equal(photoSourceForProduct({source:'BRANDED_STRIP'},assets.slice(0,2),'a').asset,undefined);
 });
+test('standalone branded photo can be edited without substituting for a raw photo',()=>{
+ const photo={id:'single',kind:'COMPOSITE',branded:true};
+ assert.equal(photoSourceForProduct({source:'BRANDED_STRIP'},[photo],photo.id).asset,photo);
+ assert.equal(photoSourceForProduct({source:'ORIGINAL_UNBRANDED'},[photo],photo.id).asset,undefined);
+ assert.equal(photoSourceForProduct({source:'PHOTO_AND_STRIP'},[photo],photo.id).asset,null);
+});
 test('photo retrieval queues neutral email, matches imported Fiesta contacts across galleries, redeems once and rechecks every scope',{skip:!process.env.BOOKING_LIFECYCLE_TEST_DATABASE_URL,timeout:120000},async()=>{
  const url=new URL(process.env.BOOKING_LIFECYCLE_TEST_DATABASE_URL);assert.ok(['127.0.0.1','localhost'].includes(url.hostname));assert.match(url.pathname,/_qa$/);
  const schema='photo_access_'+crypto.randomBytes(6).toString('hex'),bootstrap=new pg.Pool({connectionString:url.toString()}),storage=await fs.mkdtemp(path.join(os.tmpdir(),'lola-photo-access-'));let db;
