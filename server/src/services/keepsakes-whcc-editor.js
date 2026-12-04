@@ -6,7 +6,8 @@ import {query,transaction} from '../db/pool.js';
 import {AppError} from '../utils/errors.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 
-const api='https://apis-stage.whcc.com/api/v1/commerce/configured-products';
+const api='https://apis-stage.whcc.com/api/v1/commerce';
+const configured='/configured-products';
 const adminReturn='https://stagingadmin.thelolabooth.com/sales/keepsakes?tab=books';
 
 const photoOrigin='https://stagingapi.thelolabooth.com';
@@ -51,12 +52,12 @@ export async function whccDraftPhoto({draftId,revision,assetId,expires,signature
  return {bytes,mime:asset.mime_type};
 }
 
-async function whcc(path,body,request){
+async function whcc(path,body,request,idempotencyKey){
  const key=process.env.WHCC_TEST_API_KEY;
  if(process.env.APP_ENV!=='staging'||!key)throw new AppError('WHCC editor requires the staging test key.',409,'WHCC_TEST_UNAVAILABLE');
  const response=await request(api+path,{
   method:body?'POST':'GET',
-  headers:{Authorization:'Bearer '+key,'WHCC-API-Version':'2026-10',...(body?{'Content-Type':'application/json'}:{})},
+  headers:{Authorization:'Bearer '+key,'WHCC-API-Version':'2026-10',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{}),...(body?{'Content-Type':'application/json'}:{})},
   body:body?JSON.stringify(body):undefined,
   signal:AbortSignal.timeout(12000),redirect:'error',
  });
@@ -71,6 +72,9 @@ export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
    FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id
    WHERE d.id=$1 FOR UPDATE OF d`,[draftId]);
   if(!draft)throw new AppError('Book draft unavailable.',404,'NOT_FOUND');
+  const {rowCount:proofPending}=await query(`SELECT 1 FROM keepsakes_book_proofs WHERE draft_id=$1 AND revision=$2
+   AND COALESCE(response,'APPROVED') <> 'REVISION_REQUESTED'`,[draftId,draft.revision]);
+  if(proofPending)throw new AppError('This project is locked for proof review.',409,'WHCC_PROOF_LOCKED');
   const expected=draft.kind==='ALBUM'?'album':'hardcover-book';
   const selections=draft.specification?.selections;
   if(draft.provider!=='WHCC'||draft.provider_product_id!==expected||!draft.verified_at||!selections?.size||draft.status==='ORDERED'||draft.books.length!==1){
@@ -85,13 +89,13 @@ export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
    const url=`${photoOrigin}/api/keepsakes/books/whcc-assets/${draftId}/${draft.revision}/${assetId}?expires=${expires}&signature=${signature}`;
    return {url};
   });
-  const result=await whcc('',{configuredProducts:[{productId:expected,selections,images}]},request);
+  const result=await whcc(configured,{configuredProducts:[{productId:expected,selections,images}]},request);
   const id=result.items?.[0]?.configuredProductId;
   if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw new AppError('WHCC did not return a configured product.',502,'WHCC_EDITOR_FAILED');
   await query('INSERT INTO keepsakes_whcc_book_projects(draft_id,revision,configured_product_id) VALUES($1,$2,$3)',[draftId,draft.revision,id]);
   return id;
  });
- const result=await whcc('/'+encodeURIComponent(project)+'/edit-link',{
+ const result=await whcc(configured+'/'+encodeURIComponent(project)+'/edit-link',{
   redirects:{complete:{text:'Return to Lola',url:adminReturn+'&whccEditor=%EDITOR_ID%'},cancel:{text:'Return to Lola',url:adminReturn}},
   settings:{hidePricing:true},
  },request);
@@ -108,8 +112,48 @@ export async function readWhccTestEditor(draftId,user,{request=fetch}={}){
   JOIN keepsakes_book_drafts d ON d.id=p.draft_id AND d.revision=p.revision WHERE d.id=$1`,[draftId]);
  if(!project)throw new AppError('Open the WHCC test editor for this revision first.',404,'WHCC_PROJECT_MISSING');
  const id=project.configured_product_id;
- const result=await whcc('?ids='+encodeURIComponent(id),null,request);
+ const result=await whcc(configured+'?ids='+encodeURIComponent(id),null,request);
  const item=result.items?.find(row=>row.configuredProductId===id);
  if(!item)throw new AppError('WHCC did not return the test project.',502,'WHCC_EDITOR_FAILED');
  return {status:item.status==='ready'?'READY':item.status==='failed'?'NEEDS_WORK':'PENDING'};
+}
+
+
+export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
+ assertKeepsakesManager(user);
+ return transaction(async()=>{
+  const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.approved_revision,p.configured_product_id,p.sandbox_submission_id
+   FROM keepsakes_book_drafts d JOIN keepsakes_whcc_book_projects p ON p.draft_id=d.id AND p.revision=d.revision
+   WHERE d.id=$1 FOR UPDATE OF d,p`,[draftId]);
+  if(!draft||draft.status!=='APPROVED'||draft.approved_revision!==draft.revision){
+   throw new AppError('A current approved proof and WHCC editor project are required.',409,'WHCC_PROOF_REQUIRED');
+  }
+  if(draft.sandbox_submission_id)return {submissionId:draft.sandbox_submission_id};
+  const id=draft.configured_product_id;
+  const payload={
+   items:[{configuredProductId:id}],
+   shipping:{type:'dropship',priority:'dropship_lowest_cost',address:{
+    name:'LOLA Sandbox Test',addr1:'3005 Eagandale Place',city:'Eagan',state:'MN',zip:'55121',country:'US',
+   }},
+  };
+  const quote=await whcc('/submissions/calculate',payload,request);
+  if(quote.validation?.isValidForSubmit!==true||quote.items?.length!==1||quote.items[0].configuredProductId!==id||quote.items[0].isValidForOrder!==true){
+   throw new AppError('WHCC has not accepted this project configuration for ordering.',409,'WHCC_NOT_READY');
+  }
+  const result=await whcc('/submissions',payload,request,`lola-sandbox-book-${draftId}-${draft.revision}`);
+  if(typeof result.id!=='string'||!/^[A-Za-z0-9_-]{1,120}$/.test(result.id))throw new AppError('WHCC returned an invalid submission reference.',502,'WHCC_EDITOR_FAILED');
+  await query('UPDATE keepsakes_whcc_book_projects SET sandbox_submission_id=$3 WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision,result.id]);
+  return {submissionId:result.id};
+ });
+}
+
+export async function readWhccSandboxBook(draftId,user,{request=fetch}={}){
+ assertKeepsakesManager(user);
+ const {rows:[project]}=await query(`SELECT p.sandbox_submission_id FROM keepsakes_whcc_book_projects p
+  JOIN keepsakes_book_drafts d ON d.id=p.draft_id AND d.revision=p.revision WHERE d.id=$1`,[draftId]);
+ if(!project?.sandbox_submission_id)throw new AppError('This draft has no WHCC test submission.',404,'WHCC_SUBMISSION_MISSING');
+ const result=await whcc('/submissions/'+encodeURIComponent(project.sandbox_submission_id),null,request);
+ return {submissionId:project.sandbox_submission_id,status:result.status,orders:(result.orders||[]).map(order=>({
+  confirmationId:order.confirmationId,status:order.status,
+ }))};
 }

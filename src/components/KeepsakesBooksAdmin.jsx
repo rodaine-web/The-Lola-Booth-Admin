@@ -22,6 +22,17 @@ export default function KeepsakesBooksAdmin({writable}){
   const message={READY:'WHCC reports that this test configuration is ready.',NEEDS_WORK:'WHCC reports that this test configuration needs more work.',PENDING:'WHCC is still processing this test configuration.'};
   setNotice(message[status]);
  }
+ async function uploadProof(draft,file){
+  if(!file)return;
+  await api.upload('/keepsakes-admin/books/drafts/'+draft.id+'/proof/'+draft.revision,file,'PUT');
+  await reload();setNotice('PDF proof is ready for customer review.');
+ }
+ async function sandboxSubmission(draft,submit){
+  const path='/keepsakes-admin/books/drafts/'+draft.id+'/whcc-test-submission';
+  const result=submit?await api.post(path,{}):await api.get(path);
+  const orders=result.orders?.map(order=>[order.confirmationId,order.status].filter(Boolean).join(' · ')).join(', ');
+  setNotice(`WHCC test submission ${result.submissionId}${result.status?' · '+result.status:''}${orders?' · '+orders:''}`);
+ }
  async function reload(){setData(await api.get('/keepsakes-admin/books'));}
  async function inspect(operation){
   const params=new URLSearchParams({...(productRef?{product:productRef}:catalogRef?{catalog:catalogRef,search:'true'}:{}),operation,...(pageCount?{pageCount}:{})});
@@ -50,7 +61,7 @@ export default function KeepsakesBooksAdmin({writable}){
   {!data&&!error&&<p>Loading book variants…</p>}
   {data&&<>
    <p>WHCC test key: {data.credentials.whcc?'Configured':'Missing'} · Gelato key: {data.credentials.gelato?'Configured':'Missing'}</p>
-   <p className="ka-sandbox">WHCC uses its test host. Gelato account type is unconfirmed: catalogue, specifications and pricing checks only. Order submission is unavailable.</p>
+   <p className="ka-sandbox">WHCC test submissions use a sandbox address. Gelato is available for catalogue and pricing checks.</p>
    <p>{data.workflow}</p>
    <div className="ka-actions">{['WHCC','GELATO'].map(name=><button key={name} disabled={busy} onClick={()=>run(async()=>setSupplier(await api.get('/keepsakes-admin/books/suppliers/'+name)))}>Check {name} catalogue</button>)}</div>
    <div className="ka-form">
@@ -89,7 +100,12 @@ export default function KeepsakesBooksAdmin({writable}){
     <div className="ka-actions"><button disabled={busy}>Save future price</button><button disabled={busy} type="button" onClick={()=>setEditor(null)}>Cancel</button></div>
    </form>}
    <h3>Book drafts and proof queue ({data.drafts.length})</h3>
-   {data.drafts.length?data.drafts.map(draft=><details key={draft.id}><summary>{draft.label} · {draft.audience} · {draft.status} · revision {draft.revision}</summary><p>{draft.books.length} book(s) · {draft.books.reduce((n,book)=>n+book.photos.length,0)} different photos · {draft.books.reduce((n,book)=>n+book.copies,0)} copies · {draft.approved_at?'Proof approved':'Awaiting final proof'}</p><p>Draft ID: {draft.id}</p>{writable&&window.location.hostname.startsWith('staging')&&draft.status==='DRAFT'&&draft.books.length===1&&data.variants.some(variant=>variant.id===draft.variant_id&&variant.provider==='WHCC'&&variant.verified_at)&&<><p>New test projects load the selected full photos into WHCC. Existing projects reopen as saved.</p><button disabled={busy} onClick={()=>run(()=>openEditor(draft))}>Open WHCC test editor</button> <button disabled={busy} onClick={()=>run(()=>checkEditor(draft))}>Check WHCC test status</button></>}</details>):<p>No book drafts yet. Drafts are not paid orders or revenue.</p>}
+   {data.drafts.length?data.drafts.map(draft=><details key={draft.id}><summary>{draft.label} · {draft.audience} · {draft.status} · revision {draft.revision}</summary><p>{draft.books.length} book(s) · {draft.books.reduce((n,book)=>n+book.photos.length,0)} different photos · {draft.books.reduce((n,book)=>n+book.copies,0)} copies · {draft.approved_at?'Proof approved':'Awaiting final proof'}</p><p>Draft ID: {draft.id}</p>{writable&&window.location.hostname.startsWith('staging')&&draft.status==='APPROVED'&&
+    <div className="ka-actions"><button disabled={busy} onClick={()=>run(()=>sandboxSubmission(draft,true))}>Submit to WHCC sandbox</button><button disabled={busy} onClick={()=>run(()=>sandboxSubmission(draft,false))}>Check test submission</button></div>}{draft.proof?.response==='REVISION_REQUESTED'&&<p>Requested revision: {draft.proof.note}</p>}
+   {writable&&window.location.hostname.startsWith('staging')&&draft.status!=='ORDERED'&&(!draft.proof||draft.proof.version===1&&draft.proof.response==='REVISION_REQUESTED')&&
+    <label>{draft.proof?'Upload revised PDF proof':'Upload PDF proof'}<input type="file" accept="application/pdf" disabled={busy} onChange={e=>{
+     const file=e.currentTarget.files[0];e.currentTarget.value='';run(()=>uploadProof(draft,file));
+    }}/></label>}{writable&&window.location.hostname.startsWith('staging')&&(draft.status==='DRAFT'||draft.proof?.response==='REVISION_REQUESTED')&&draft.books.length===1&&data.variants.some(variant=>variant.id===draft.variant_id&&variant.provider==='WHCC'&&variant.verified_at)&&<><p>New test projects load the selected full photos into WHCC. Existing projects reopen as saved.</p><button disabled={busy} onClick={()=>run(()=>openEditor(draft))}>Open WHCC test editor</button> <button disabled={busy} onClick={()=>run(()=>checkEditor(draft))}>Check WHCC test status</button></>}</details>):<p>No book drafts yet. Drafts are not paid orders or revenue.</p>}
   </>}
  </section>;
 }

@@ -29,9 +29,43 @@ export default function KeepsakesBookBuilder(){
  return stagingPreview&&['BOOK','ALBUM'].includes(kind)?<KeepsakePhotoSelection key={kind} kind={kind}/>:<LegacyBookBuilder/>;
 }
 
+function BookProofReview({draft,commerce}){
+ const [current,setCurrent]=useState(null),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const path='drafts/'+draft.id+'/proof';
+ async function load(){setCurrent(await commerce(path));}
+ async function act(action){setBusy(true);setError('');try{await action();}catch(err){setError(err.message);}finally{setBusy(false);}}
+ async function download(version){
+  const blob=await commerce(path+'/'+version),url=URL.createObjectURL(blob);
+  const link=document.createElement('a');link.href=url;link.download='Lola-Keepsake-Proof.pdf';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ }
+ async function respond(decision){
+  await commerce(path,{revision:current.revision,version:current.proof.version,decision,...(decision==='REVISION_REQUESTED'?{note}:{})});
+  await load();
+ }
+ const proof=current?.proof;
+ return <article className="shop-find-form">
+  <h3>{draft.books[0]?.title||'Keepsake proof'}</h3>
+  <button disabled={busy} onClick={()=>act(load)}>Check proof status</button>
+  {error&&<p role="alert">{error}</p>}
+  {current&&!proof&&<p role="status">Lola is preparing your proof.</p>}
+  {proof&&<>
+   <p role="status">{proof.response==='APPROVED'?'Proof approved':proof.response==='REVISION_REQUESTED'?'Revision requested':`Proof ${proof.version} is ready`}</p>
+   <button disabled={busy} onClick={()=>act(()=>download(proof.version))}>Download PDF proof</button>
+   {!proof.response&&<>
+    <button disabled={busy} onClick={()=>act(()=>respond('APPROVED'))}>Approve proof</button>
+    {proof.version===1&&<form onSubmit={e=>{e.preventDefault();act(()=>respond('REVISION_REQUESTED'));}}>
+     <label>Requested changes<textarea value={note} maxLength={1500} required onChange={e=>setNote(e.target.value)}/></label>
+     <button disabled={busy||!note.trim()}>Request revision</button>
+    </form>}
+   </>}
+  </>}
+ </article>;
+}
+
 function KeepsakePhotoSelection({kind}){
  const {collection,selected,commerce,loading}=useKeepsakesPhotos();
- const [catalog,setCatalog]=useState(null),[choices,setChoices]=useState([]),[review,setReview]=useState(false);
+ const [catalog,setCatalog]=useState(null),[savedSelections,setSavedSelections]=useState([]),[choices,setChoices]=useState([]),[review,setReview]=useState(false);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[draft,setDraft]=useState(null);
  const albumProduct=kind==='ALBUM',name=albumProduct?'Premium Event Album':'Photo Book';
  const price=albumProduct?49999:14999, minimum=albumProduct?1:5, maximum=albumProduct?60:30;
@@ -48,7 +82,7 @@ function KeepsakePhotoSelection({kind}){
  useEffect(()=>{
   if(!collection)return;
   let active=true;
-  commerce('variants').then(value=>{if(active)setCatalog(value);}).catch(err=>{if(active)setError(err.message);});
+  Promise.all([commerce('variants'),commerce('drafts')]).then(([value,saved])=>{if(active){setCatalog(value);setSavedSelections(saved.drafts);}}).catch(err=>{if(active)setError(err.message);});
   return()=>{active=false;};
  },[collection,commerce]);
  async function save(){
@@ -56,7 +90,8 @@ function KeepsakePhotoSelection({kind}){
   setBusy(true);setError('');
   try{
    const title=collection.albums.find(album=>album.id===eventId)?.title||name;
-   setDraft(await commerce('drafts',{variantId:variant.id,books:[{title,photos:choices,coverPhoto:choices[0],copies:1}]}));
+   const saved=await commerce('drafts',{variantId:variant.id,books:[{title,photos:choices,coverPhoto:choices[0],copies:1}]});
+   setDraft(saved);setSavedSelections(items=>[saved,...items]);
   }catch(err){setError(err.message);}finally{setBusy(false);}
  }
  return <section className="shop-section">
@@ -64,6 +99,7 @@ function KeepsakePhotoSelection({kind}){
   <h1>{review?`Review your ${name.toLowerCase()}`:`Choose photos for your ${name.toLowerCase()}`}</h1>
   <p>{new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(price/100)} before shipping</p>
   <p>Lola designs the {albumProduct?'album':'book'} and sends a proof. One revision is included.</p>
+  {savedSelections.filter(item=>item.variantId===variant?.id).map(item=><BookProofReview key={item.id} draft={item} commerce={commerce}/>)}
   {error&&<p role="alert">{error}</p>}
   {loading||collection&&!catalog&&!error?<p role="status">Loading your photos…</p>:!eligible?<p>{albumProduct?'Albums are available through your client gallery.':'Find My Photos guests need at least five eligible photos.'}</p>:<>
    <p>{choices.length} selected · Choose {minimum}–{maximum} photos</p>
