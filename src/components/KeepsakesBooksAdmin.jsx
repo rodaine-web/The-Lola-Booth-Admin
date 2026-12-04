@@ -7,6 +7,7 @@ export default function KeepsakesBooksAdmin({writable}){
  const [editor,setEditor]=useState(null),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
  const [busy,setBusy]=useState(false),[supplier,setSupplier]=useState(null),[provider,setProvider]=useState('WHCC');
  const [productRef,setProductRef]=useState(''),[catalogRef,setCatalogRef]=useState(''),[pageCount,setPageCount]=useState('');
+ const [qualification,setQualification]=useState(null),[qaRef,setQaRef]=useState('metal-print'),[qaOptions,setQaOptions]=useState({}),[qaResult,setQaResult]=useState(null),[fulfillment,setFulfillment]=useState([]);
  const [mapping,setMapping]=useState(null),[mappingValues,setMappingValues]=useState({});
  useEffect(()=>{let active=true;api.get('/keepsakes-admin/books').then(value=>{if(active)setData(value);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[]);
  async function run(action){
@@ -28,8 +29,10 @@ export default function KeepsakesBooksAdmin({writable}){
   await reload();setNotice('PDF proof is ready for customer review.');
  }
  async function sandboxSubmission(draft,submit){
+  setFulfillment([]);
   const path='/keepsakes-admin/books/drafts/'+draft.id+'/whcc-test-submission';
   const result=submit?await api.post(path,{}):await api.get(path);
+  setFulfillment(result.fulfillment||[]);
   const orders=result.orders?.map(order=>[order.confirmationId,order.status].filter(Boolean).join(' · ')).join(', ');
   setNotice(`WHCC test submission ${result.submissionId}${result.status?' · '+result.status:''}${orders?' · '+orders:''}`);
  }
@@ -51,6 +54,7 @@ export default function KeepsakesBooksAdmin({writable}){
   await api.patch('/keepsakes-admin/books/variants/'+editor.id+'/price',{retailCents:Math.round(Number(amount)*100),reason});
   setEditor(null);await reload();setNotice('Variant price saved for future quotes.');
  }
+ const qaProduct=qualification?.products?.find(item=>item.ref===qaRef);
  const mappingFields=mapping?.provider==='GELATO'
   ?[['providerProductId','Gelato product UID'],['pageCount','Supported API page count']]
   :[['providerProductId','WHCC product reference'],['size','Enabled size'],['coverType','Enabled cover type'],['coverMaterial','Enabled cover material']];
@@ -63,6 +67,29 @@ export default function KeepsakesBooksAdmin({writable}){
    <p>WHCC test key: {data.credentials.whcc?'Configured':'Missing'} · Gelato key: {data.credentials.gelato?'Configured':'Missing'}</p>
    <p className="ka-sandbox">WHCC test submissions use a sandbox address. Gelato is available for catalogue and pricing checks.</p>
    <p>{data.workflow}</p>
+   {writable&&window.location.hostname.startsWith('staging')&&<fieldset disabled={busy}>
+    <legend>WHCC product qualification</legend>
+    <p>Check an exact product configuration and base cost in WHCC’s sandbox.</p>
+    <button onClick={()=>run(async()=>setQualification(await api.get('/keepsakes-admin/books/whcc-qualification')))}>Load WHCC options</button>
+    {qualification&&<>
+     <label>Product<select value={qaRef} onChange={e=>{setQaRef(e.target.value);setQaOptions({});setQaResult(null);}}>
+       {qualification.products.map(item=><option key={item.ref} value={item.ref}>{item.title}</option>)}
+     </select></label>
+     {qaProduct?.error&&<p role="alert">{qaProduct.error}</p>}
+     {qaProduct?.fields?.filter(item=>item.field!=='size'&&item.values.length>0).map(item=><label key={item.field}>{item.label}
+      <select value={qaOptions[item.field]||''} onChange={e=>{const options={...qaOptions};if(e.target.value)options[item.field]=e.target.value;else delete options[item.field];setQaOptions(options);setQaResult(null);}}>
+       <option value="">Supplier default</option>{item.values.map(value=><option key={value.id} value={value.id}>{value.label}</option>)}
+      </select></label>)}
+     <button disabled={Boolean(qaProduct?.error)} onClick={()=>run(async()=>setQaResult(await api.post('/keepsakes-admin/books/whcc-qualification',{ref:qaRef,selections:qaOptions})))}>Check configuration</button>
+     {qaResult&&<pre className="ka-supplier-result">{JSON.stringify(qaResult,null,2)}</pre>}
+    </>}
+   </fieldset>}
+   {fulfillment.length>0&&<section aria-label="WHCC test fulfillment">
+    <h3>WHCC test fulfillment</h3>
+    {fulfillment.map((order,index)=><div key={index}><p>{order.orderNumber} · {order.status}</p>
+     {order.shipments.map((item,i)=><p key={i}>{[item.carrier,item.shippingMethod,item.trackingNumber].filter(Boolean).join(' · ')}</p>)}
+    </div>)}
+   </section>}
    <div className="ka-actions">{['WHCC','GELATO'].map(name=><button key={name} disabled={busy} onClick={()=>run(async()=>setSupplier(await api.get('/keepsakes-admin/books/suppliers/'+name)))}>Check {name} catalogue</button>)}</div>
    <div className="ka-form">
     <fieldset className="ka-variant" disabled={busy}>
