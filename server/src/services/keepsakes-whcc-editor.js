@@ -1,0 +1,62 @@
+import {query,transaction} from '../db/pool.js';
+import {AppError} from '../utils/errors.js';
+import {assertKeepsakesManager} from './keepsakes-admin-service.js';
+
+const api='https://apis-stage.whcc.com/api/v1/commerce/configured-products';
+const adminReturn='https://stagingadmin.thelolabooth.com/sales/keepsakes?tab=books';
+
+async function whcc(path,body,request){
+ const key=process.env.WHCC_TEST_API_KEY;
+ if(process.env.APP_ENV!=='staging'||!key)throw new AppError('WHCC editor requires the staging test key.',409,'WHCC_TEST_UNAVAILABLE');
+ const response=await request(api+path,{
+  method:body?'POST':'GET',
+  headers:{Authorization:'Bearer '+key,'WHCC-API-Version':'2026-10',...(body?{'Content-Type':'application/json'}:{})},
+  body:body?JSON.stringify(body):undefined,
+  signal:AbortSignal.timeout(12000),redirect:'error',
+ });
+ if(!response.ok)throw new AppError(`WHCC rejected the test editor request (${response.status}).`,502,'WHCC_EDITOR_FAILED');
+ return response.json();
+}
+
+export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
+ assertKeepsakesManager(user);
+ const project=await transaction(async()=>{
+  const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.books,v.kind,v.provider,v.provider_product_id,v.verified_at,v.specification
+   FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id
+   WHERE d.id=$1 FOR UPDATE OF d`,[draftId]);
+  if(!draft)throw new AppError('Book draft unavailable.',404,'NOT_FOUND');
+  const expected=draft.kind==='ALBUM'?'album':'hardcover-book';
+  const selections=draft.specification?.selections;
+  if(draft.provider!=='WHCC'||draft.provider_product_id!==expected||!draft.verified_at||!selections?.size||draft.status==='ORDERED'||draft.books.length!==1){
+   throw new AppError('Open a current single-book draft with a verified WHCC mapping.',422,'WHCC_MAPPING_REQUIRED');
+  }
+  const {rows:[saved]}=await query('SELECT configured_product_id FROM keepsakes_whcc_book_projects WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision]);
+  if(saved)return saved.configured_product_id;
+  const result=await whcc('',{configuredProducts:[{productId:expected,selections}]},request);
+  const id=result.items?.[0]?.configuredProductId;
+  if(typeof id!=='string'||!/^[A-Za-z0-9_-]{1,100}$/.test(id))throw new AppError('WHCC did not return a configured product.',502,'WHCC_EDITOR_FAILED');
+  await query('INSERT INTO keepsakes_whcc_book_projects(draft_id,revision,configured_product_id) VALUES($1,$2,$3)',[draftId,draft.revision,id]);
+  return id;
+ });
+ const result=await whcc('/'+encodeURIComponent(project)+'/edit-link',{
+  redirects:{complete:{text:'Return to Lola',url:adminReturn+'&whccEditor=%EDITOR_ID%'},cancel:{text:'Return to Lola',url:adminReturn}},
+  settings:{hidePricing:true},
+ },request);
+ const editUrl=URL.parse(result.actions?.edit?.url||'');
+ if(!editUrl||editUrl.origin!=='https://editor-stage.dragdrop.design'||editUrl.username||editUrl.password){
+  throw new AppError('WHCC did not return a staging editor link.',502,'WHCC_EDITOR_FAILED');
+ }
+ return {editUrl:editUrl.href};
+}
+
+export async function readWhccTestEditor(draftId,user,{request=fetch}={}){
+ assertKeepsakesManager(user);
+ const {rows:[project]}=await query(`SELECT p.configured_product_id FROM keepsakes_whcc_book_projects p
+  JOIN keepsakes_book_drafts d ON d.id=p.draft_id AND d.revision=p.revision WHERE d.id=$1`,[draftId]);
+ if(!project)throw new AppError('Open the WHCC test editor for this revision first.',404,'WHCC_PROJECT_MISSING');
+ const id=project.configured_product_id;
+ const result=await whcc('?ids='+encodeURIComponent(id),null,request);
+ const item=result.items?.find(row=>row.configuredProductId===id);
+ if(!item)throw new AppError('WHCC did not return the test project.',502,'WHCC_EDITOR_FAILED');
+ return {status:item.status==='ready'?'READY':item.status==='failed'?'NEEDS_WORK':'PENDING'};
+}
