@@ -28,7 +28,7 @@ export function RedeemPhotos({journeyBase='/shop',onShop}){const {accept}=useKee
 export function Memories({journeyBase='/shop',onShop}){
  const {collection,setSelected,error,loading,hasSession,downloadPhoto}=useKeepsakesPhotos();
  const [favorites,setFavorites]=useState([]),[albumId,setAlbumId]=useState(null),[photoId,setPhotoId]=useState(null);
- const [notice,setNotice]=useState(''),[working,setWorking]=useState(false);
+ const [notice,setNotice]=useState(''),[working,setWorking]=useState(false),[onlyFavorites,setOnlyFavorites]=useState(false);
  const location=useLocation(),navigate=useNavigate(),touchStart=useRef(null);
  const albums=collection?.albums||[], assets=collection?.assets||[];
  const galleryPhotos=albums.map(album=>{
@@ -39,10 +39,16 @@ export function Memories({journeyBase='/shop',onShop}){
   }
   return {...album,photos:[...unique.values()]};
  }).filter(album=>album.photos.length);
- const album=galleryPhotos.find(item=>item.id===albumId)||(location.state?.openPhoto&&galleryPhotos.length===1?galleryPhotos[0]:null);
+ const client=collection?.audience==='CLIENT';
+ const album=galleryPhotos.find(item=>item.id===albumId)||(location.state?.openPhoto&&galleryPhotos.length===1?galleryPhotos[0]:null)||(client&&galleryPhotos.length===1&&albumId!==false?galleryPhotos[0]:null);
  const photos=album?.photos||[];
  const current=photos.findIndex(photo=>photo.id===photoId);
  const position=current<0?0:current, asset=photos[position];
+ function openBoundProduct(kind){
+  if(onShop)onShop(photos.map(photo=>photo.id),kind);
+  else navigate('/shop/products/photo-book?kind='+kind);
+ }
+ function toggleFavorite(id){setFavorites(ids=>ids.includes(id)?ids.filter(value=>value!==id):[...ids,id]);}
  function move(offset){if(photos.length)setPhotoId(photos[(position+offset+photos.length)%photos.length].id);}
  function order(){if(!asset)return;setSelected([asset.id]);if(onShop)onShop([asset.id]);else navigate('/shop/collection');}
  async function deliver(share){
@@ -63,14 +69,29 @@ export function Memories({journeyBase='/shop',onShop}){
   {galleryPhotos.map(event=><article key={event.id} className="lola-event-card">
    <GuestPhoto asset={event.photos[0]} alt="" />
    <div><h2>{event.title}</h2>{date(event)&&<p>{date(event)}</p>}<p>{event.photos.length} {event.photos.length===1?'photo':'photos'}</p>
-   <button className="shop-button" onClick={()=>{setAlbumId(event.id);setPhotoId(event.photos[0].id);setNotice('');}}>View photos <ArrowRight size={18}/></button></div>
+   <button className="shop-button" onClick={()=>{setAlbumId(event.id);setPhotoId(client?null:event.photos[0].id);setNotice('');}}>View photos <ArrowRight size={18}/></button></div>
   </article>)}
   {!galleryPhotos.length&&<p role="status">These photos are no longer available. Please contact your event host.</p>}
+ </section>;
+ if(client&&photoId===null)return <section className="shop-section shop-memory-events">
+  <span>Private event gallery</span>
+  <h1>{album.title}</h1>
+  <p>{[date(album),`${photos.length} ${photos.length===1?'photo':'photos'}`].filter(Boolean).join(' · ')}</p>
+  <div className="lola-bound-offers" aria-label="Photo book and album ordering">
+   <article><h2>Photo Book</h2><p>A hardcover collection of your favorite moments. Lola designs the pages and sends a proof.</p><p>$149.99 before shipping</p><button className="shop-button" onClick={()=>openBoundProduct('BOOK')}>Create a photo book</button></article>
+   <article><h2>Premium Event Album</h2><p>A premium layflat album for the whole event. Lola designs the spreads and sends a proof.</p><p>$499.99 before shipping</p><button className="shop-button" onClick={()=>openBoundProduct('ALBUM')}>Start an album</button></article>
+  </div>
+  <div className="shop-filter"><button aria-pressed={!onlyFavorites} onClick={()=>setOnlyFavorites(false)}>All photos</button><button aria-pressed={onlyFavorites} onClick={()=>setOnlyFavorites(true)}>Favorites</button></div>
+  <div className="shop-memory-grid">{photos.filter(photo=>!onlyFavorites||favorites.includes(photo.id)).map(photo=><article key={photo.id}>
+    <button className="shop-photo-select" aria-label={`Open ${photo.label}`} onClick={()=>setPhotoId(photo.id)}><GuestPhoto asset={photo} alt={photo.label}/></button>
+    <button className="shop-favorite" aria-pressed={favorites.includes(photo.id)} aria-label={`Like ${photo.label}`} onClick={()=>toggleFavorite(photo.id)}><Heart size={18} fill={favorites.includes(photo.id)?'currentColor':'none'}/></button>
+  </article>)}</div>
+  {onlyFavorites&&!photos.some(photo=>favorites.includes(photo.id))&&<p role="status">No favorites yet.</p>}
  </section>;
  return <section className="shop-section lola-memory-viewer" onKeyDown={event=>{
   if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}
  }}>
-  <button className="shop-text-link" onClick={()=>{setAlbumId(null);setPhotoId(null);setNotice('');navigate(location.pathname,{replace:true,state:null});}}>← Your events</button>
+  <button className="shop-text-link" onClick={()=>{if(!client)setAlbumId(false);setPhotoId(null);setNotice('');navigate(location.pathname,{replace:true,state:null});}}>{client?'← Back to gallery':'← Your events'}</button>
   <h1>{album.title}</h1>{date(album)&&<p>{date(album)}</p>}
   <p aria-live="polite">{position+1} of {photos.length}</p>
   <div className="lola-photo-stage" onTouchStart={e=>{touchStart.current=e.touches[0].clientX;}} onTouchEnd={e=>{
@@ -81,7 +102,7 @@ export function Memories({journeyBase='/shop',onShop}){
    <button aria-label="Next photo" disabled={photos.length<2} onClick={()=>move(1)}><ArrowRight size={20}/></button>
   </div>
   <div className="shop-photo-actions">
-   <button aria-pressed={favorites.includes(asset.id)} onClick={()=>setFavorites(ids=>ids.includes(asset.id)?ids.filter(id=>id!==asset.id):[...ids,asset.id])}><Heart size={18}/> {favorites.includes(asset.id)?'Liked':'Like'}</button>
+   <button aria-pressed={favorites.includes(asset.id)} onClick={()=>toggleFavorite(asset.id)}><Heart size={18}/> {favorites.includes(asset.id)?'Liked':'Like'}</button>
    {asset.canDownload&&<><button disabled={working} onClick={()=>deliver(false)}><Download size={18}/> Download</button><button disabled={working} onClick={()=>deliver(true)}><Share2 size={18}/> Share</button></>}
    <button className="shop-button" onClick={order}>Order Keepsakes <ArrowRight size={18}/></button>
   </div>
@@ -93,8 +114,8 @@ export function Memories({journeyBase='/shop',onShop}){
 }
 
 export function TransferPhotos({target='SHOP',destination='/shop/collection'}){
- const {accept,setSelected}=useKeepsakesPhotos(),navigate=useNavigate(),[code]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get('code')),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const {accept,setSelected}=useKeepsakesPhotos(),navigate=useNavigate(),[transfer]=useState(()=>new URLSearchParams(window.location.hash.slice(1))),code=transfer.get('code'),kind=transfer.get('kind'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{window.history.replaceState(null,'',window.location.pathname);},[]);
- async function open(){setBusy(true);try{const data=await photoRequest('handoff/redeem',{code,target});accept(data.token);setSelected(data.selected);navigate(destination,{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function open(){setBusy(true);try{const data=await photoRequest('handoff/redeem',{code,target});accept(data.token);setSelected(data.selected);navigate(target==='SHOP'&&['BOOK','ALBUM'].includes(kind)?'/shop/products/photo-book?kind='+kind:destination,{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
  return <section className="shop-banner shop-information"><h1>Your photos, ready for keepsakes</h1><p>Continue with the photographs you selected. This transfer expires in two minutes and can be opened once.</p>{error?<p role="alert">{error}</p>:<button className="shop-button" onClick={open} disabled={busy||!code}>{busy?'Opening…':'Continue with my photos'}</button>}</section>;
 }

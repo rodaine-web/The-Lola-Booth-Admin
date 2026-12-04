@@ -25,6 +25,63 @@ function usePageArtwork(keys,commerce){
  return artwork;
 }
 export default function KeepsakesBookBuilder(){
+ const [params]=useSearchParams(), kind=params.get('kind');
+ return stagingPreview&&['BOOK','ALBUM'].includes(kind)?<KeepsakePhotoSelection key={kind} kind={kind}/>:<LegacyBookBuilder/>;
+}
+
+function KeepsakePhotoSelection({kind}){
+ const {collection,selected,commerce,loading}=useKeepsakesPhotos();
+ const [catalog,setCatalog]=useState(null),[choices,setChoices]=useState([]),[review,setReview]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[draft,setDraft]=useState(null);
+ const albumProduct=kind==='ALBUM',name=albumProduct?'Premium Event Album':'Photo Book';
+ const price=albumProduct?49999:14999, minimum=albumProduct?1:5, maximum=albumProduct?60:30;
+ const client=collection?.audience==='CLIENT';
+ const eventId=collection?.assets.find(asset=>asset.id===selected[0])?.albumId;
+ const unique=new Map();
+ for(const asset of collection?.assets||[]){
+  if(asset.kind==='EXTRACTED_CROP'||(eventId&&asset.albumId!==eventId)||(!client&&!asset.merchandiseEligible))continue;
+  const key=asset.sessionId||asset.id;
+  if(!unique.has(key)||['BRANDED_STRIP','COMPOSITE'].includes(asset.kind))unique.set(key,asset);
+ }
+ const photos=[...unique.values()], eligible=client||!albumProduct&&catalog?.eligible;
+ const variant=catalog?.variants.find(item=>item.kind===kind&&item.retailCents===price);
+ useEffect(()=>{
+  if(!collection)return;
+  let active=true;
+  commerce('variants').then(value=>{if(active)setCatalog(value);}).catch(err=>{if(active)setError(err.message);});
+  return()=>{active=false;};
+ },[collection,commerce]);
+ async function save(){
+  if(!variant||choices.length<minimum||choices.length>maximum)return;
+  setBusy(true);setError('');
+  try{
+   const title=collection.albums.find(album=>album.id===eventId)?.title||name;
+   setDraft(await commerce('drafts',{variantId:variant.id,books:[{title,photos:choices,coverPhoto:choices[0],copies:1}]}));
+  }catch(err){setError(err.message);}finally{setBusy(false);}
+ }
+ return <section className="shop-section">
+  <Link to="/shop/collection">← Back to Keepsakes</Link>
+  <h1>{review?`Review your ${name.toLowerCase()}`:`Choose photos for your ${name.toLowerCase()}`}</h1>
+  <p>{new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(price/100)} before shipping</p>
+  <p>Lola designs the {albumProduct?'album':'book'} and sends a proof. One revision is included.</p>
+  {error&&<p role="alert">{error}</p>}
+  {loading||collection&&!catalog&&!error?<p role="status">Loading your photos…</p>:!eligible?<p>{albumProduct?'Albums are available through your client gallery.':'Find My Photos guests need at least five eligible photos.'}</p>:<>
+   <p>{choices.length} selected · Choose {minimum}–{maximum} photos</p>
+   <div className="shop-memory-grid">{photos.filter(photo=>!review||choices.includes(photo.id)).map((photo,index)=><article key={photo.id}>
+    <GuestPhoto asset={photo} alt={`Photo ${index+1}`}/>
+    {!review&&<label><input type="checkbox" checked={choices.includes(photo.id)} disabled={choices.length>=maximum&&!choices.includes(photo.id)} onChange={e=>{
+     setChoices(e.target.checked?[...choices,photo.id]:choices.filter(id=>id!==photo.id));setDraft(null);
+    }}/> Photo {index+1}</label>}
+   </article>)}</div>
+   {review?<><button onClick={()=>setReview(false)} disabled={busy}>Edit selection</button> <button className="shop-button" disabled={!variant||busy||Boolean(draft)} onClick={save}>{busy?'Saving…':'Save selection'}</button>
+    {draft&&<p role="status">Selection saved. Checkout will be available once the supplier setup is complete.</p>}
+    {!variant&&<p role="status">This pricing option is still being configured in staging.</p>}</>
+    :<button className="shop-button" disabled={choices.length<minimum||choices.length>maximum} onClick={()=>setReview(true)}>Review selection</button>}
+  </>}
+ </section>;
+}
+
+function LegacyBookBuilder(){
  const [params]=useSearchParams(),requestedKind=params.get('kind');
  const {collection,selected,commerce}=useKeepsakesPhotos(),[catalog,setCatalog]=useState(null),[variantId,setVariantId]=useState(''),[books,setBooks]=useState([]),[confirmed,setConfirmed]=useState(false),[saved,setSaved]=useState(null),[drafts,setDrafts]=useState([]),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{let active=true;Promise.all([commerce('variants'),commerce('drafts')]).then(([c,d])=>{if(!active)return;setCatalog(c);setVariantId((c.variants.find(v=>v.kind===requestedKind&&v.retailCents===(requestedKind==='BOOK'?14999:49999))||c.variants.find(v=>v.kind===requestedKind)||c.variants[0])?.id||'');setDrafts(d.drafts);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[commerce,requestedKind]);
