@@ -1,4 +1,5 @@
 import {PublicSiteLayout} from '../components/PublicSiteChrome.jsx';
+import {lolaOrigins} from '../../shared/keepsakes-host.js';
 import {photoRequest} from '../contexts/KeepsakesPhotos.jsx';
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -39,21 +40,22 @@ function PublicGalleryContent() {
     [busy, setBusy] = useState(false),
     [active, setActive] = useState(null),
     [favorites, setFavorites] = useState(new Set());
-  const [keepsakesView, setKeepsakesView] = useState(null), [photoNotice, setPhotoNotice] = useState("");
+  const [keepsakesView, setKeepsakesView] = useState(null), [photoNotice, setPhotoNotice] = useState(""), [openingShop, setOpeningShop] = useState(false);
+  const production = import.meta.env.VITE_APP_ENV === "production";
   useEffect(() => {
     const controller = new AbortController();
     let current = true;
     setKeepsakesView(null);
     // Commerce is optional and can only enrich an already-authorized gallery.
     // A supplier or checkout outage must never prevent free photo access.
-    if (data && type && token && import.meta.env.VITE_APP_ENV !== 'production') {
+    if (data && type && token && (!production || import.meta.env.VITE_KEEPSAKES_ENABLED !== 'false')) {
       fetch(`${API}/keepsakes/access/${type}/${token}`, {signal: controller.signal, credentials: 'omit', cache: 'no-store'})
         .then(response => response.ok ? response.json() : null)
         .then(view => {if (current) setKeepsakesView(view?.enabled ? view : null);})
         .catch(() => {if (current) setKeepsakesView(null);});
     }
     return () => {current = false; controller.abort();};
-  }, [type, token, data]);
+  }, [type, token, data, production]);
   const dialog = useRef(),
     touch = useRef(null),
     previousFocus = useRef();
@@ -222,11 +224,26 @@ function PublicGalleryContent() {
       </main>
     );
   const selected = active === null ? null : data.media[active];
-  const keepsakesEnabled = Boolean(keepsakesView?.enabled && selected?.mediaType !== 'VIDEO');
+  const keepsakesEnabled = Boolean(!production && keepsakesView?.enabled && selected?.mediaType !== 'VIDEO');
   const selectedAsset = keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === selected?.id);
   const keepsakesProducts = (keepsakesView?.products || []).filter(product => product.available === true && product.verified !== false && canPreviewKeepsake(product)
     && selectedAsset && (product.provider === 'DIGITAL' ? selectedAsset.digitalEligible && !selectedAsset.included : selectedAsset.merchandiseEligible));
-  async function openCoreShop(){try{setPhotoNotice('Preparing your selected photo…');const access=await photoRequest('link',{type,token}),collection=await photoRequest('collection',null,access.token);const chosen=collection.assets.find(a=>a.id===selectedAsset?.id)||collection.assets.find(a=>a.id===selected?.id);if(!chosen)throw Error('Select an eligible photograph first.');const transfer=await photoRequest('handoff',{target:'SHOP',selected:[chosen.id]},access.token);window.location.assign('https://stagingshop.thelolabooth.com/shop/transfer#code='+encodeURIComponent(transfer.code));}catch(e){setPhotoNotice(e.message);}}
+  async function openCoreShop() {
+    setOpeningShop(true);
+    setPhotoNotice('');
+    try {
+      const access = await photoRequest('link', {type, token});
+      const collection = await photoRequest('collection', null, access.token);
+      const chosen = collection.assets.find(asset => asset.id === selectedAsset?.id || asset.id === selected?.id);
+      if (!chosen) throw Error('This photo is unavailable for keepsakes.');
+      const transfer = await photoRequest('handoff', {target: 'SHOP', selected: [chosen.id]}, access.token);
+      const {shop} = lolaOrigins(import.meta.env.VITE_APP_ENV);
+      window.location.assign(shop + '/shop/transfer#code=' + encodeURIComponent(transfer.code));
+    } catch (error) {
+      setPhotoNotice(error.message);
+      setOpeningShop(false);
+    }
+  }
   const shopPath = product => `/keepsakes/${type}/${token}?${new URLSearchParams({...(product ? {product: product.id} : {}), ...(selected ? {asset: selected.id} : {})})}`;
   const copyPhoto = async () => {
     try {await navigator.clipboard.writeText(window.location.href); setPhotoNotice('Photo link copied.');}
@@ -372,7 +389,7 @@ function PublicGalleryContent() {
               {photoNotice && <p className="kg-photo-notice" role="status">{photoNotice}</p>}{error && <p className="kg-photo-notice" role="alert">{error}</p>}
               </aside><section className="kg-collection" aria-label="Personalized keepsakes"><h2>Create your keepsake</h2><p>PERSONALIZED PRODUCTS FEATURING YOUR PHOTO</p><div className="kg-product-grid">{keepsakesProducts.map(product => <article className="kg-product-tile" key={product.id}><ProductPreview product={product} asset={{url:mediaUrl(selected.url),label:selected.filename||"Your photo"}} variant={product.variants?.[0]} compact/><div><strong>{product.title}</strong><small>{keepsakeDescription(product.category)}</small>{Number.isInteger(product.retailCents)&&<strong className="kg-price">{new Intl.NumberFormat("en-US",{style:"currency",currency:product.currency||"USD"}).format(product.retailCents/100)}</strong>}<Link className="kg-view-options" to={shopPath(product)} aria-label={`Customize ${product.title}`}>View options</Link></div></article>)}</div>
               {!keepsakesProducts.some(product=>String(product.category).toLowerCase()==='postcard') && <div className="kg-postcard-pending"><strong>Send a Postcard</strong><small>Create a personalized postcard using your photo and a note for your loved ones</small></div>}
-              <button className="kg-all-products" onClick={openCoreShop}><ShoppingCart size={22}/>Turn This Photo Into a Keepsake</button>
+              <button className="kg-all-products" onClick={openCoreShop} disabled={openingShop}><ShoppingCart size={22}/>{openingShop ? "Opening shop…" : "Turn This Photo Into a Keepsake"}</button>
               {keepsakesProducts.length > 0 && <><Link className="kg-all-products" to={shopPath()}><ShoppingCart size={22}/> See All Photo Products</Link><p className="kg-preview-note">Product previews use your selected photo. Review the final layout in the shop.</p></>}
             </section>
           </> : <>
@@ -406,6 +423,10 @@ function PublicGalleryContent() {
               {String(data.media.length).padStart(2, "0")}
             </span>
             <div>
+              {keepsakesView?.eventShopLive && selectedAsset && selected.mediaType !== 'VIDEO' &&
+                <button type="button" onClick={openCoreShop} disabled={openingShop}>
+                  <ShoppingCart size={18}/> {openingShop ? "Opening shop…" : "Shop this photo"}
+                </button>}
               {type==='photo'&&<button onClick={copyPhoto}>Copy Photo Link</button>}
               <button
                 aria-label="Favorite this photo"
@@ -423,6 +444,7 @@ function PublicGalleryContent() {
               )}
             </div>
           </footer>
+          {photoNotice && <p role="status">{photoNotice}</p>}
           </>}
         </div>
       )}
