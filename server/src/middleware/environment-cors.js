@@ -11,6 +11,8 @@ export function environmentCors(environment, fallbackOrigins=[]) {
     const businessGallery=origin===galleryOrigins[currentEnvironment]&&req.path.startsWith('/api/public/client/');
     if (!publicGallery && !businessGallery && !originAllowed(currentEnvironment,origin,currentOrigins))
       return callback(new AppError('Requests are not allowed from this origin.',403,'CORS_REJECTED'));
-    callback(null,{origin:true,credentials:!publicGallery});
+    const galleryVerification=origin===galleryOrigins[currentEnvironment]
+      && /^\/api\/keepsakes\/books\/gallery-access(?:\/verify)?$/.test(req.path);
+    callback(null,{origin:true,credentials:!publicGallery||galleryVerification});
   });
 }
