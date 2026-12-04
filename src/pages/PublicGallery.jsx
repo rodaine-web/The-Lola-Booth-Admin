@@ -43,6 +43,12 @@ function PublicGalleryContent() {
     [favorites, setFavorites] = useState(new Set());
   const [keepsakesView, setKeepsakesView] = useState(null), [photoNotice, setPhotoNotice] = useState(""), [openingShop, setOpeningShop] = useState(false);
   const [favoritesOnly,setFavoritesOnly]=useState(false);
+  const [bookAccess,setBookAccess]=useState(null),[bookCode,setBookCode]=useState(''),[bookError,setBookError]=useState(''),[bookBusy,setBookBusy]=useState(false);
+  const bookDialog=useRef(null);
+  useEffect(()=>{
+    const dialog=bookDialog.current;
+    if(bookAccess&&dialog&&!dialog.open)dialog.showModal();
+  },[bookAccess]);
   const production = import.meta.env.VITE_APP_ENV === "production";
   useEffect(() => {
     const controller = new AbortController();
@@ -231,6 +237,31 @@ function PublicGalleryContent() {
   const selectedAsset = keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === selected?.id);
   const keepsakesProducts = (keepsakesView?.products || []).filter(product => product.available === true && product.verified !== false && canPreviewKeepsake(product)
     && selectedAsset && (product.provider === 'DIGITAL' ? selectedAsset.digitalEligible && !selectedAsset.included : selectedAsset.merchandiseEligible));
+  async function galleryBookRequest(kind,challenge){
+    setBookBusy(true);setBookError('');
+    try{
+      const response=await fetch(`${API}/keepsakes/books/gallery-access${challenge?'/verify':''}`,{
+        method:'POST',credentials:'include',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({token,kind,...(challenge?{challenge,code:bookCode}:{})}),
+      });
+      const result=await response.json();
+      if(!response.ok)throw Error(result.error?.message||'The gallery verification could not be completed.');
+      if(result.code){
+        const {shop}=lolaOrigins(import.meta.env.VITE_APP_ENV);
+        window.location.assign(shop+'/shop/transfer#code='+encodeURIComponent(result.code)+'&kind='+kind);
+      }else{setBookCode('');setBookAccess({kind,challenge:result.challenge});}
+    }catch(error){setBookError(error.message);}
+    finally{setBookBusy(false);}
+  }
+  function openGalleryBook(kind){
+    setBookCode('');setBookAccess({kind});
+    galleryBookRequest(kind);
+  }
+  function closeBookAccess(){
+    if(bookBusy)return;
+    bookDialog.current?.close();
+    setBookAccess(null);setBookError('');setBookCode('');
+  }
   async function openCoreShop() {
     setOpeningShop(true);
     setPhotoNotice('');
@@ -267,7 +298,7 @@ function PublicGalleryContent() {
           <p>{[data.eventDate&&formatDateOnly(data.eventDate),`${data.media.length} ${data.media.length===1?'capture':'captures'}`].filter(Boolean).join(' · ')}</p></div>
           {data.allowZip&&<a className="secondary-action" href={`${API}/gallery${access}/zip`}><Download size={16}/> Download all</a>}
         </header>
-        {data.media.some(item=>item.mediaType!=='VIDEO')&&<GalleryBookOffers workspaceUrl={lolaOrigins(import.meta.env.VITE_APP_ENV).website+'/client'}/>}
+        {data.media.some(item=>item.mediaType!=='VIDEO')&&<GalleryBookOffers onOrder={openGalleryBook} disabled={bookBusy}/>}
         <div className="lola-album-filter" aria-label="Filter gallery photos">
           <button aria-pressed={!favoritesOnly} onClick={()=>setFavoritesOnly(false)}>All photos</button>
           <button aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(true)}>Favorites</button>
@@ -307,6 +338,20 @@ function PublicGalleryContent() {
         )}
       </div>
       </>}
+      {bookAccess&&<dialog ref={bookDialog} className="gallery-book-verification" aria-labelledby="gallery-book-verification-title" onCancel={event=>{event.preventDefault();closeBookAccess();}}>
+        <h2 id="gallery-book-verification-title">Verify your email</h2>
+        {bookAccess.challenge?<p>Enter the six-digit code sent to the email address on your booking.</p>:bookBusy?<p role="status">Checking your access…</p>:null}
+        {bookError&&<p role="alert">{bookError}</p>}
+        {bookAccess.challenge&&<form onSubmit={event=>{event.preventDefault();galleryBookRequest(bookAccess.kind,bookAccess.challenge);}}>
+          <label>Verification code<input value={bookCode} onChange={event=>setBookCode(event.target.value.replace(/[^0-9]/g,'').slice(0,6))}
+            inputMode="numeric" autoComplete="one-time-code" maxLength={6} required /></label>
+          <button type="submit" disabled={bookBusy||bookCode.length!==6}>Verify and continue</button>
+        </form>}
+        {!bookBusy&&<div className="gallery-book-verification-actions">
+         <button type="button" onClick={()=>galleryBookRequest(bookAccess.kind)}>Send a new code</button>
+         <button type="button" onClick={closeBookAccess}>Cancel</button>
+        </div>}
+      </dialog>}
       {error && (
         <p role="alert" className="form-error">
           {error}

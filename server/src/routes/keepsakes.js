@@ -1,3 +1,5 @@
+import {assertClientOrigin,setClientCookie} from '../services/client-session-service.js';
+import {startGalleryBookAccess,verifyGalleryBookAccess} from '../services/gallery-book-access.js';
 import {eventKeepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import * as eventFulfillment from '../services/keepsakes-event-fulfillment.js';
 import {eventTestOrders,saveEventTestOrder} from '../services/keepsakes-event-test-orders.js';
@@ -53,6 +55,20 @@ keepsakesPublicRouter.get('/books/whcc-assets/:draftId/:revision/:assetId',async
   signature:z.string().max(43).parse(req.query.signature),
  });
  res.type(mime).send(bytes);
+}));
+const galleryOrderInput=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),kind:z.enum(['BOOK','ALBUM'])});
+const galleryOrderLimit=rateLimit({windowMs:15*60000,limit:15,standardHeaders:true,legacyHeaders:false});
+keepsakesPublicRouter.post('/books/gallery-access',galleryOrderLimit,wrap(req=>{
+ assertClientOrigin(req);
+ const {token,kind}=galleryOrderInput.strict().parse(req.body);
+ return startGalleryBookAccess(req,token,kind);
+}));
+keepsakesPublicRouter.post('/books/gallery-access/verify',galleryOrderLimit,asyncHandler(async(req,res)=>{
+ assertClientOrigin(req);
+ const {token,kind,challenge,code}=galleryOrderInput.extend({challenge:id,code:z.string().regex(/^\d{6}$/)}).strict().parse(req.body);
+ const result=await verifyGalleryBookAccess(token,kind,challenge,code);
+ setClientCookie(res,result.clientToken);
+ res.json({code:result.code});
 }));
 keepsakesPublicRouter.get('/books/variants',wrap(r=>books.bookVariants(r.get('Authorization')?photoBearer(r):null)));
 keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandler(async(req,res)=>{
