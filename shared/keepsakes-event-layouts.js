@@ -5,7 +5,7 @@ export const layoutProducts = {
   'jacketed-print': 'Photo in a jacket',
   'metal-print': 'Metal print',
   'acrylic-display': 'Simple acrylic block',
-  'premium-acrylic': 'Premium UV acrylic block',
+  'premium-acrylic': 'Premium acrylic block',
   'photo-book': 'Photo book',
   album: 'Album',
   postcard: 'Postcard'

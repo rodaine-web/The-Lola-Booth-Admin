@@ -142,7 +142,7 @@ export const APPROVED_KEEPSAKES_ASSETS=Object.freeze([
     "original": "/brand/keepsakes-approved/uv-acrylic-mono.png",
     "src": "/brand/keepsakes-approved/uv-acrylic-mono-960.webp",
     "srcSet": "/brand/keepsakes-approved/uv-acrylic-mono-480.webp 480w, /brand/keepsakes-approved/uv-acrylic-mono-960.webp 960w, /brand/keepsakes-approved/uv-acrylic-mono-1254.webp 1254w",
-    "alt": "Premium solid UV printed acrylic block"
+    "alt": "Premium clear acrylic photo block"
   },
   {
     "id": "uv-acrylic-color",
@@ -154,7 +154,7 @@ export const APPROVED_KEEPSAKES_ASSETS=Object.freeze([
     "original": "/brand/keepsakes-approved/uv-acrylic-color.png",
     "src": "/brand/keepsakes-approved/uv-acrylic-color-960.webp",
     "srcSet": "/brand/keepsakes-approved/uv-acrylic-color-480.webp 480w, /brand/keepsakes-approved/uv-acrylic-color-960.webp 960w, /brand/keepsakes-approved/uv-acrylic-color-1254.webp 1254w",
-    "alt": "Premium solid UV printed acrylic block"
+    "alt": "Premium clear acrylic photo block"
   },
   {
     "id": "frame-champagne",

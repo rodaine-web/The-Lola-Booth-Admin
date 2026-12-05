@@ -19,7 +19,7 @@ const entries=[
  ['jacketed-print','Photo in a Jacket','everyday','IN_HOUSE','Your photograph, beautifully printed and presented in a photo jacket.','SINGLE_PHOTO'],
  ['framed-photo','Framed Photos','everyday','IN_HOUSE','A favorite moment printed and placed in a carefully selected frame.','SINGLE_PHOTO'],
  ['postcard','Postcards','everyday','LOB','Send a postcard home or to your loved ones.','SINGLE_PHOTO'],
- ['premium-acrylic','Premium Acrylic Block (UV Printing)','signature','WHCC','Your photograph printed directly onto acrylic using UV printing.','SINGLE_PHOTO'],
+ ['premium-acrylic','Premium Acrylic Block','signature','WHCC','Your photo as a fine-art glossy print behind a 1-inch-thick block of clear acrylic.','SINGLE_PHOTO'],
  ['photo-book','Photo Books & Albums','signature','GELATO_OR_WHCC','A beautifully bound collection of your authorized Lola Booth photographs.','MULTI_PHOTO'],
  ['metal-print','Metal Photo Prints','signature','WHCC','Your photograph on metal, with a radiant contemporary finish.','SINGLE_PHOTO'],
 ];
