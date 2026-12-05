@@ -120,7 +120,7 @@ export async function quoteKeepsakes(type,token,input){
   if(new Set(item.assetIds).size!==item.assetIds.length)throw new AppError('Select each photo once per item.',422,'KEEPSAKES_ASSET_DUPLICATE');
   if(product.provider==='LOB'&&keepsakesMode()==='LIVE'&&!item.eventDesign)throw unavailable();
   if(item.eventDesign){
-   if(type!=='session'||!eventKeepsakesEnabled()||!['IN_HOUSE','LOB'].includes(product.provider))throw unavailable();
+   if(type!=='session'||!eventKeepsakesEnabled()||!['IN_HOUSE','LOB','WHCC'].includes(product.provider))throw unavailable();
    const [{validateEventPaymentDesign},{previewScope}]=await Promise.all([import('./keepsakes-event-test-orders.js'),import('./keepsakes-event-preview.js')]);
    const {assets:eligible}=await previewScope(token);
    item.eventDesign=await validateEventPaymentDesign(item.eventDesign,product.catalogue_key,item.assetIds,eligible);
@@ -153,7 +153,19 @@ export async function quoteKeepsakes(type,token,input){
   if(product.provider!=='LOB'&&item.recipients.length)throw new AppError('Only postcards accept separate recipients.',422,'KEEPSAKES_RECIPIENTS_INVALID');
   if(product.provider==='LOB'&&variant.backTemplate===STANDARD_POSTCARD_TEMPLATE&&item.quantity!==1)throw new AppError('Choose one recipient per postcard; copies cannot multiply recipients.',422,'KEEPSAKES_POSTCARD_QUANTITY');
   const units=product.provider==='LOB'?item.quantity*item.recipients.length:item.quantity;
-  if(scope.settingsByAlbum&&!['DIGITAL_EDIT','IN_HOUSE','LOB'].includes(product.provider))throw new AppError('This configuration is awaiting verified ordering support.',409,'KEEPSAKES_CONFIGURATION_PENDING');
+  if(scope.settingsByAlbum&&!['DIGITAL_EDIT','IN_HOUSE','LOB','WHCC'].includes(product.provider))throw new AppError('This configuration is awaiting verified ordering support.',409,'KEEPSAKES_CONFIGURATION_PENDING');
+  if(product.provider==='WHCC'){
+   const {prepareWhccPrintSubmission,whccPrintAddress,whccPrintProducts}=await import('./keepsakes-whcc-print.js');
+   const configuredId=variant.attributes?.whccShippingConfiguredProductId;
+   const size=variant.printSpec;
+   if(!item.eventDesign||!Object.hasOwn(whccPrintProducts,product.catalogue_key)||!configuredId||!size||
+    Math.min(size.widthPx,size.heightPx)!==4*size.dpi||Math.max(size.widthPx,size.heightPx)!==6*size.dpi)
+    throw new AppError('An approved 4×6 WHCC print specification and shipping reference are required.',409,'WHCC_MAPPING_REQUIRED');
+   const address=whccPrintAddress(item.shippingAddress||cart.shippingAddress);
+   const {shippingCents}=await prepareWhccPrintSubmission(configuredId,units,address);
+   item.shippingCents=shippingCents;
+   shipping+=shippingCents;
+  }
   if(product.provider==='IN_HOUSE'){
    const operational=product.operational_config||{};
    if(!item.shippingAddress&&!cart.shippingAddress)throw new AppError('Enter a delivery address for your physical keepsakes.',422,'KEEPSAKES_SHIPPING_REQUIRED');

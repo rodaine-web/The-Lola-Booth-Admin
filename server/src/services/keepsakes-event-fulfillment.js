@@ -26,7 +26,7 @@ function authorize(user){
 async function heldOrder(id){
  const {rows:[order]}=await query("SELECT * FROM keepsakes_orders WHERE id=$1 AND mode=$2 AND paid_at IS NOT NULL AND refunded_cents=0 FOR UPDATE",[id,keepsakesMode()]);
  if(!order||order.status!=='REQUIRES_REVIEW'||!['Event design order held for artwork review.','Test payment confirmed. Event design order held for artwork review.'].includes(order.last_error)||
-  !order.snapshot.items.length||!order.snapshot.items.every(item=>item.eventDesign&&['IN_HOUSE','LOB'].includes(item.product.provider)))throw unavailable();
+  !order.snapshot.items.length||!order.snapshot.items.every(item=>item.eventDesign&&['IN_HOUSE','LOB','WHCC'].includes(item.product.provider)))throw unavailable();
  return order;
 }
 async function privateArtwork(bytes){
@@ -123,6 +123,8 @@ export async function releaseEventOrder(id,raw,user){
      jobs.push({index,recipientIndex,provider:'LOB',status:'AWAITING_ARTWORK_PREPARATION'});
     }
     order.snapshot.items[index].eventPostcardBacks=backs;
+   }else if(item.product.provider==='WHCC'){
+    jobs.push({index,recipientIndex:0,provider:'WHCC',status:'QUEUED'});
    }else{
     order.snapshot.items[index].inventoryReserved=true;
     jobs.push({index,recipientIndex:0,provider:'IN_HOUSE',status:'QUEUED'});

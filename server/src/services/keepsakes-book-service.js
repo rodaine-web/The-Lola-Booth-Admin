@@ -1,5 +1,5 @@
 import {keepsakesStripe} from './keepsakes-service.js';
-import {quoteWhccSandboxBook,whccSandboxAddress} from './keepsakes-whcc-editor.js';
+import {quoteWhccSandboxBook,whccSandboxAddress,liveWhccBooks,whccBooksEnabled,readWhccTestEditor} from './keepsakes-whcc-editor.js';
 import {galleryStorage} from './gallery-storage.js';
 import {verifiedGalleryBytes} from './gallery-media-delivery.js';
 import {premiumSupplierCatalogue} from './keepsakes-premium-suppliers.js';
@@ -13,7 +13,7 @@ import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 import {writeAudit} from './audit-service.js';
 import {startingBookPrice} from '../../../shared/keepsakes-books.js';
 const digest=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
-const stagingBooks = () => process.env.APP_ENV==='staging';
+const stagingBooks = whccBooksEnabled;
 const eligibleBook = owner => owner?.audience==='GUEST' &&
  owner.session.scopes.every(item=>!item.direct) &&
  new Set(owner.assets.filter(asset=>asset.merchandise_eligible&&asset.kind!=='EXTRACTED_CROP').map(asset=>asset.session_id||asset.id)).size>=5;
@@ -61,7 +61,10 @@ export async function uploadBookProof(draftId,revision,bytes,user){
   if(variant?.provider==='WHCC'){
    const {rows:[project]}=await query('SELECT configured_product_id FROM keepsakes_whcc_book_projects WHERE draft_id=$1 AND revision=$2',[draftId,revision]);
    if(!project||draft.books.length!==1)throw new AppError('Finish the WHCC sandbox project before uploading the proof.',409,'WHCC_PROJECT_MISSING');
-   await quoteWhccSandboxBook(project.configured_product_id,draft.books[0].copies,whccSandboxAddress);
+   if(liveWhccBooks()){
+    if((await readWhccTestEditor(draftId,user)).status!=='READY')
+     throw new AppError('Finish the live WHCC project before uploading the proof.',409,'WHCC_NOT_READY');
+   }else await quoteWhccSandboxBook(project.configured_product_id,draft.books[0].copies,whccSandboxAddress);
   }
   const storage=galleryStorage(), version=previous?2:1;
   const checksum=crypto.createHash('sha256').update(bytes).digest('hex');
@@ -92,6 +95,8 @@ const checkoutAddress=z.object({
 
 export async function checkoutBookDraft(token,draftId,raw){
  requiredStaging();
+ if(liveWhccBooks()&&(process.env.KEEPSAKES_CHECKOUT_ENABLED!=='true'||process.env.KEEPSAKES_TAX_REVIEWED!=='true'))
+  throw new AppError('Live book checkout is not enabled.',409,'BOOK_CHECKOUT_DISABLED');
  const address={...checkoutAddress.parse(raw),country:'US'};
  return transaction(async()=>{
   await query('SELECT id FROM keepsakes_book_drafts WHERE id=$1 FOR UPDATE',[draftId]);
@@ -103,13 +108,13 @@ export async function checkoutBookDraft(token,draftId,raw){
   const {rows:[existing]}=await query('SELECT * FROM keepsakes_book_test_payments WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision]);
   if(existing){
    const current=await keepsakesStripe('checkout/sessions/'+encodeURIComponent(existing.stripe_session_id));
-   if(current.status==='open'&&current.livemode===false)return {url:existing.checkout_url};
-   throw new AppError(current.payment_status==='paid'?'Test payment received.':'This test checkout is no longer open.',409,'BOOK_CHECKOUT_CLOSED');
+   if(current.status==='open'&&current.livemode===liveWhccBooks())return {url:existing.checkout_url};
+   throw new AppError(current.payment_status==='paid'?'Payment received.':'This checkout is no longer open.',409,'BOOK_CHECKOUT_CLOSED');
   }
   const shippingCents=await quoteWhccSandboxBook(project.configured_product_id,draft.books[0].copies,address);
   const subtotal=draft.price_snapshot.totalCents;
   if(!Number.isSafeInteger(subtotal)||subtotal<1||draft.price_snapshot.currency!=='USD')throw denied();
-  const back='https://stagingshop.thelolabooth.com/shop/products/photo-book?kind='+project.kind;
+  const back='https://'+(liveWhccBooks()?'shop':'stagingshop')+'.thelolabooth.com/shop/products/photo-book?kind='+project.kind;
   const session=await keepsakesStripe('checkout/sessions',{
    mode:'payment',success_url:back,cancel_url:back,
    'payment_method_types[0]':'card','billing_address_collection':'required','automatic_tax[enabled]':'true',
@@ -117,15 +122,15 @@ export async function checkoutBookDraft(token,draftId,raw){
    'line_items[0][quantity]':'1','line_items[0][price_data][currency]':'usd',
    'line_items[0][price_data][tax_behavior]':'exclusive',
    'line_items[0][price_data][unit_amount]':String(subtotal),
-   'line_items[0][price_data][product_data][name]':'LOLA Keepsakes — approved proof (test)',
+   'line_items[0][price_data][product_data][name]':'LOLA Keepsakes — approved proof',
    'shipping_address_collection[allowed_countries][0]':'US',
    'shipping_options[0][shipping_rate_data][type]':'fixed_amount',
    'shipping_options[0][shipping_rate_data][display_name]':'WHCC Economy',
    'shipping_options[0][shipping_rate_data][fixed_amount][amount]':String(shippingCents),
    'shipping_options[0][shipping_rate_data][fixed_amount][currency]':'usd',
-  },'lola-book-test-'+draftId+'-'+draft.revision);
-  if(session.livemode!==false||!/^cs_test_/.test(session.id||'')||URL.parse(session.url||'')?.origin!=='https://checkout.stripe.com')
-   throw new AppError('Stripe did not return a test checkout.',502,'BOOK_CHECKOUT_INVALID');
+  },'lola-book-'+(liveWhccBooks()?'live-':'test-')+draftId+'-'+draft.revision);
+  if(session.livemode!==liveWhccBooks()||!(session.id||'').startsWith(liveWhccBooks()?'cs_live_':'cs_test_')||URL.parse(session.url||'')?.origin!=='https://checkout.stripe.com')
+   throw new AppError('Stripe returned checkout for the wrong environment.',502,'BOOK_CHECKOUT_INVALID');
   await query('INSERT INTO keepsakes_book_test_payments VALUES($1,$2,$3,$4,$5,$6,$7)',
    [draftId,draft.revision,session.id,session.url,subtotal,shippingCents,encryptSecretJson(address)]);
   return {url:session.url};
@@ -176,7 +181,7 @@ export async function bookPageArtwork(token,albumId,orientation){
    ORDER BY approved_at DESC LIMIT 1`,[albumId,`shared-print:${orientation}`]);
  return layout?.artwork;
 }
-export async function bookAdmin(user){assertKeepsakesManager(user);return {variants:(await query('SELECT * FROM keepsakes_book_variants ORDER BY retail_cents,id')).rows,drafts:(await query(`SELECT d.id,d.variant_id,d.audience,d.status,d.books,d.revision,(SELECT jsonb_build_object('version',p.version,'response',p.response,'note',p.revision_note) FROM keepsakes_book_proofs p WHERE p.draft_id=d.id AND p.revision=d.revision ORDER BY p.version DESC LIMIT 1) AS proof,d.approved_revision,d.approved_at,d.production_status,d.price_snapshot,d.updated_at,v.label FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id ORDER BY d.updated_at DESC LIMIT 300`)).rows,credentials:{whcc:Boolean(process.env.WHCC_TEST_API_KEY),gelato:Boolean(process.env.GELATO_API_KEY)},supplierSafety:{whcc:'TEST_HOST_ONLY',gelato:'CATALOGUE_ONLY_ACCOUNT_UNCONFIRMED',orderSubmissionEnabled:false},workflow:'WHCC requires its hosted Album Editor. Supplier-validated configuration and final proof are required before checkout.'};}
+export async function bookAdmin(user){assertKeepsakesManager(user);return {workflowEnabled:whccBooksEnabled(),live:liveWhccBooks(),variants:(await query('SELECT * FROM keepsakes_book_variants ORDER BY retail_cents,id')).rows,drafts:(await query(`SELECT d.id,d.variant_id,d.audience,d.status,d.books,d.revision,(SELECT jsonb_build_object('version',p.version,'response',p.response,'note',p.revision_note) FROM keepsakes_book_proofs p WHERE p.draft_id=d.id AND p.revision=d.revision ORDER BY p.version DESC LIMIT 1) AS proof,d.approved_revision,d.approved_at,d.production_status,d.price_snapshot,d.updated_at,v.label FROM keepsakes_book_drafts d JOIN keepsakes_book_variants v ON v.id=d.variant_id ORDER BY d.updated_at DESC LIMIT 300`)).rows,credentials:{whcc:Boolean(liveWhccBooks()?process.env.WHCC_PRODUCTION_API_KEY:process.env.WHCC_TEST_API_KEY),gelato:Boolean(process.env.GELATO_API_KEY)},supplierSafety:{whcc:liveWhccBooks()?'LIVE':'TEST_HOST_ONLY',gelato:'CATALOGUE_ONLY_ACCOUNT_UNCONFIRMED',orderSubmissionEnabled:whccBooksEnabled()},workflow:'WHCC requires its hosted Album Editor. Supplier-validated configuration and final proof are required before checkout.'};}
 export async function updateBookPrice(id,raw,user){assertKeepsakesManager(user);const data=z.object({retailCents:z.number().int().min(1).max(1000000),reason:z.string().trim().min(10).max(1000)}).strict().parse(raw);return transaction(async()=>{const result=await query('UPDATE keepsakes_book_variants SET retail_cents=$2,updated_at=now() WHERE id=$1 RETURNING id',[id,data.retailCents]);if(!result.rowCount)throw denied();await writeAudit({req:{user},action:'keepsakes_book_price_updated',entity:'keepsakes_book_variant',entityId:id,after:data});return {saved:true};});}
 
 export async function verifyBookMapping(id,raw,user,{request=fetch}={}){

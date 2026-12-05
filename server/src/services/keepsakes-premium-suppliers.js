@@ -3,10 +3,11 @@ import {AppError} from '../utils/errors.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 const pathPart=value=>{if(!/^[a-zA-Z0-9_.,×x-]{1,400}$/.test(value||''))throw new AppError('Choose a product from the supplier catalogue.',422,'SUPPLIER_PRODUCT_INVALID');return encodeURIComponent(value);};
 async function read(provider,path,{body,request=fetch}={}){
- const whcc=provider==='WHCC',key=whcc?process.env.WHCC_TEST_API_KEY:process.env.GELATO_API_KEY;
- if(!key)throw new AppError(`${whcc?'WHCC test':'Gelato'} credentials are not configured.`,409,'SUPPLIER_NOT_CONFIGURED');
- // No order creation endpoint is exposed here. WHCC is pinned to its test host.
- const base=whcc?'https://apis-stage.whcc.com/api':'https://product.gelatoapis.com';
+ const live=process.env.APP_ENV==='production';
+ const whcc=provider==='WHCC',key=whcc?(live?process.env.WHCC_PRODUCTION_API_KEY:process.env.WHCC_TEST_API_KEY):process.env.GELATO_API_KEY;
+ if(!key)throw new AppError(`${whcc?'WHCC':'Gelato'} credentials are not configured.`,409,'SUPPLIER_NOT_CONFIGURED');
+ // No order creation endpoint is exposed here. WHCC uses the host and credential for the current environment.
+ const base=whcc?(live?'https://apis.whcc.com/api':'https://apis-stage.whcc.com/api'):'https://product.gelatoapis.com';
  const response=await request(base+path,{method:body?'POST':'GET',headers:{...(whcc?{Authorization:'Bearer '+key,'WHCC-API-Version':'2026-10'}:{'X-API-KEY':key}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw new AppError(`${provider} catalogue request failed (${response.status}). Check the key and product access.`,502,'SUPPLIER_CATALOGUE_ERROR');
  return response.json();
@@ -22,16 +23,23 @@ export async function premiumSupplierCatalogue(provider,options,user,{request=fe
 }
 
 
+function assertWhccQualificationEnvironment(){
+ if(!['staging','production'].includes(process.env.APP_ENV))
+  throw new AppError('WHCC qualification requires a hosted environment.',404,'NOT_FOUND');
+}
+
 const productConfigurations=[
- {ref:'metal-print',size:'4x6',title:'4×6 Metal Print with easel'},
- {ref:'acrylic-block',size:'4x6',title:'4×6 acrylic block candidate'},
+ {ref:'metal-print',size:'4x6',title:'4×6 Metal Print with easel',
+  defaultSelections:{display_options:'metal_easel_back',surface:'white_high_gloss'}},
+ {ref:'acrylic-block',size:'4x6',title:'4×6 WHCC Acrylic Block (inkjet behind acrylic)',
+  defaultSelections:{surface:'1in_acrylic_block'}},
  {ref:'hardcover-book',size:'8x8',title:'8×8 Hardcover Photo Book'},
  {ref:'album',size:'10x10',title:'10×10 Event Album'},
 ];
 
 export async function whccQualificationCatalogue(user,{request=fetch}={}){
  assertKeepsakesManager(user);
- if(process.env.APP_ENV!=='staging')throw new AppError('WHCC qualification is available in staging.',404,'NOT_FOUND');
+ assertWhccQualificationEnvironment();
  const products=await Promise.all(productConfigurations.map(async product=>{
   try{
    const details=await read('WHCC','/v1/catalog/products/'+product.ref,{request});
@@ -47,10 +55,10 @@ export async function whccQualificationCatalogue(user,{request=fetch}={}){
 
 export async function qualifyWhccConfiguration(raw,user,{request=fetch}={}){
  assertKeepsakesManager(user);
- if(process.env.APP_ENV!=='staging')throw new AppError('WHCC qualification is available in staging.',404,'NOT_FOUND');
+ assertWhccQualificationEnvironment();
  const input=z.object({ref:z.enum(['metal-print','acrylic-block','hardcover-book','album']),selections:z.record(z.string().regex(/^[a-z0-9_]{1,80}$/),z.string().min(1).max(100))}).strict().parse(raw);
  const product=productConfigurations.find(item=>item.ref===input.ref);
- const selections={...input.selections,size:product.size};
+ const selections={...product.defaultSelections,...input.selections,size:product.size};
  if(input.ref==='metal-print'){
   const details=await read('WHCC','/v1/catalog/products/metal-print',{request});
   const attachedEasel=details.configuration?.fields?.some(field=>field.values?.some(value=>
