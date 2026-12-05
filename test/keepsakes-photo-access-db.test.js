@@ -133,8 +133,8 @@ test('photo retrieval queues neutral email, matches imported Fiesta contacts acr
   const coreKeychain=await one("SELECT id FROM keepsakes_products WHERE catalogue_key='keychain'");
   await query('DELETE FROM gallery_photo_sessions WHERE album_id=$1',[fixtures[0].album.id]);
   await manager.saveKeepsakesSettings(fixtures[0].album.id,{enabled:true,brandedMerchandise:true,originalSales:false,productIds:[coreKeychain.id]},admin);
-  let fallback=(await access.photoCollection(session.token)).assets.filter(a=>a.albumId===fixtures[0].album.id);assert.equal(fallback.length,1);assert.equal(fallback[0].id,fixtures[0].anchor.id);assert.equal(fallback[0].retailMerchandiseEligible,true);assert.equal(fallback[0].retailDigitalEligible,false);assert.deepEqual(fallback[0].allowedProductIds,[coreKeychain.id]);
-  await manager.saveKeepsakesSettings(fixtures[0].album.id,{enabled:true,brandedMerchandise:false,originalSales:false,productIds:[coreKeychain.id]},admin);fallback=(await access.photoCollection(session.token)).assets.filter(a=>a.albumId===fixtures[0].album.id);assert.equal(fallback[0].retailMerchandiseEligible,false);
+  let fallback=(await access.photoCollection(session.token)).assets.filter(a=>a.albumId===fixtures[0].album.id);assert.equal(fallback.length,1);assert.equal(fallback[0].id,fixtures[0].anchor.id);assert.equal(fallback[0].retailMerchandiseEligible,true);assert.equal(fallback[0].retailDigitalEligible,true);assert.deepEqual(fallback[0].allowedProductIds,[coreKeychain.id]);
+  await manager.saveKeepsakesSettings(fixtures[0].album.id,{enabled:true,brandedMerchandise:false,originalSales:false,productIds:[coreKeychain.id]},admin);fallback=(await access.photoCollection(session.token)).assets.filter(a=>a.albumId===fixtures[0].album.id);assert.equal(fallback[0].retailMerchandiseEligible,false);assert.equal(fallback[0].retailDigitalEligible,false);
   const personal=await gallery.createGalleryKey(fixtures[0].album.id,'PERSON',fixtures[0].people[0].id,null,admin);
   await query("UPDATE gallery_access_keys SET status='REVOKED' WHERE id=$1",[personal.id]);
   await query("UPDATE keepsakes_photo_requests SET created_at=now()-interval '3 minutes'");
