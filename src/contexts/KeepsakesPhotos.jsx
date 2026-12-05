@@ -22,7 +22,7 @@ export function KeepsakesPhotos({children}){
   return()=>{generation.current++;};
  },[token]);
  useEffect(()=>()=>{for(const pending of cache.current.values())pending.then(url=>URL.revokeObjectURL(url)).catch(()=>{});},[]);
- const handoff=useCallback(target=>photoRequest('handoff',{target,selected},token),[selected,token]);
+ const handoff=useCallback((target,selection=selected)=>photoRequest('handoff',{target,selected:selection},token),[selected,token]);
  const loadPhoto=useCallback(asset=>{
   if(!asset||!token)return Promise.reject(Error('Choose your photo'));
   const key=token+':'+asset.id;if(cache.current.has(key))return cache.current.get(key);

@@ -41,6 +41,7 @@ function PublicGalleryContent() {
     [active, setActive] = useState(null),
     [favorites, setFavorites] = useState(new Set());
   const [keepsakesView, setKeepsakesView] = useState(null), [photoNotice, setPhotoNotice] = useState(""), [openingShop, setOpeningShop] = useState(false);
+  const [favoritesOnly,setFavoritesOnly]=useState(false);
   const production = import.meta.env.VITE_APP_ENV === "production";
   useEffect(() => {
     const controller = new AbortController();
@@ -223,6 +224,7 @@ function PublicGalleryContent() {
         )}
       </main>
     );
+  const fullAlbum = type === "a";
   const selected = active === null ? null : data.media[active];
   const keepsakesEnabled = Boolean(!production && keepsakesView?.enabled && selected?.mediaType !== 'VIDEO');
   const selectedAsset = keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === selected?.id);
@@ -256,8 +258,20 @@ function PublicGalleryContent() {
   };
   return (
     <main
-      className={`customer-gallery ${data.type === "PERSON" ? "personal" : "album"}`}
+      className={`customer-gallery ${data.type === "PERSON" ? "personal" : "album"}${fullAlbum ? " lola-full-gallery" : ""}`}
     >
+      {fullAlbum ? <>
+        <header className="lola-full-gallery-header">
+          <div><span><LockKeyhole size={14}/> Private gallery</span><h1>{data.title}</h1>
+          <p>{[data.eventDate&&formatDateOnly(data.eventDate),`${data.media.length} ${data.media.length===1?'capture':'captures'}`].filter(Boolean).join(' · ')}</p></div>
+          {data.allowZip&&<a className="secondary-action" href={`${API}/gallery${access}/zip`}><Download size={16}/> Download all</a>}
+        </header>
+        <div className="lola-album-filter" aria-label="Filter gallery photos">
+          <button aria-pressed={!favoritesOnly} onClick={()=>setFavoritesOnly(false)}>All photos</button>
+          <button aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(true)}>Favorites</button>
+        </div>
+        {favoritesOnly&&!data.media.some(photo=>favorites.has(photo.id))&&<p role="status">No favorites yet.</p>}
+      </> : <>
       <header className="gallery-top">
         <span>
           <LockKeyhole size={13} />
@@ -290,13 +304,14 @@ function PublicGalleryContent() {
           </a>
         )}
       </div>
+      </>}
       {error && (
         <p role="alert" className="form-error">
           {error}
         </p>
       )}
       <section className="customer-photo-grid" aria-label="Photos">
-        {data.media.map((photo, index) => (
+        {data.media.map((photo, index) => (!fullAlbum||!favoritesOnly||favorites.has(photo.id))&& (
           <article key={photo.id}>
             <button
               className="photo-open"
