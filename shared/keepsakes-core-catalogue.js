@@ -28,7 +28,7 @@ export const KEEPSAKES_CORE_PRODUCTS=Object.freeze([...entries].sort((a,b)=>disp
 export const keepsakesCoreProduct=key=>KEEPSAKES_CORE_PRODUCTS.find(p=>p.key===key);
 export function coreCatalogueView(rows=[]){
  const byKey=new Map(rows.map(row=>[row.catalogue_key,row]));
- return KEEPSAKES_CORE_PRODUCTS.map(p=>{const row=byKey.get(p.key);return {...p,productId:row?.id||null,retailCents:row?.retail_cents??null,currency:'USD',available:!!(row?.active&&row?.verified&&row?.retail_cents&&row?.variants?.length&&['DIGITAL_EDIT','IN_HOUSE','LOB'].includes(p.route)),variants:row?.variants||[]};});
+ return KEEPSAKES_CORE_PRODUCTS.map(p=>{const row=byKey.get(p.key);return {...p,productId:row?.id||null,retailCents:row?.retail_cents??null,currency:'USD',available:!!(row?.active&&row?.verified&&row?.retail_cents&&row?.variants?.length&&(['DIGITAL_EDIT','IN_HOUSE','LOB'].includes(p.route)||p.route==='WHCC'&&row.variants.every(v=>v.attributes?.whccShippingConfiguredProductId))),variants:row?.variants||[]};});
 }
 
 // These in-house inserts are sized to current supplies by production staff.

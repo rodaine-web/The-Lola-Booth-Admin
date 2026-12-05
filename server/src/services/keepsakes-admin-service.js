@@ -152,6 +152,7 @@ export async function cancelKeepsakesOrder(id,user,{refund=false,reason='request
   if((await query("SELECT 1 FROM keepsakes_shippo_labels WHERE order_id=$1 AND archived_at IS NULL AND status NOT IN('QUOTED','VOIDED','ERROR') LIMIT 1",[id])).rowCount)throw new AppError('Review and void or reconcile Shippo labels before refunding this order.',409,'SHIPPO_CANCEL_REVIEW');
   // Preflight every provider before the first irreversible remote action.
   if(fulfillments.some(f=>f.provider_order_id&&f.provider==='LOB'))throw new AppError('A submitted postcard needs provider cancellation review before refund.',409,'KEEPSAKES_LOB_CANCEL_REVIEW');
+  if(fulfillments.some(f=>f.provider==='WHCC'&&(f.provider_order_id||f.whcc_dispatch_started_at)))throw new AppError('Review the WHCC submission before issuing a refund.',409,'WHCC_CANCEL_REVIEW');
   try{
   for(const f of fulfillments){
    if(f.provider_order_id&&f.provider==='PRODIGI'){
