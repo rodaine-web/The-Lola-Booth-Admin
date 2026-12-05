@@ -5,3 +5,19 @@
 @media(max-width:1000px){.gallery-lightbox.keepsakes-lightbox{gap:25px}.kg-product-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kg-headline{font-size:36px}.kg-photo-stage figure>img{height:310px}.kg-keepsakes-aside h2{font-size:22px}}
 @media(max-width:700px){.gallery-lightbox.keepsakes-lightbox{grid-template-columns:1fr;grid-template-rows:64px max-content max-content max-content;padding:0 20px 30px;gap:22px}.gallery-lightbox.keepsakes-lightbox>header{margin:0 -20px;padding:12px 20px;min-height:64px}.keepsakes-lightbox>header>span:first-child{font-size:17px}.kg-photo-stage{grid-row:2;grid-column:1}.kg-photo-stage figure>img{height:auto;max-height:42dvh;min-height:200px}.keepsakes-lightbox .kg-keepsakes-aside{grid-column:1;grid-row:3;padding:0;text-align:center}.kg-headline{font-size:35px}.kg-headline:after{margin:20px auto 0}.keepsakes-lightbox .kg-free-actions{justify-content:space-around}.kg-collection{grid-column:1;grid-row:4}.kg-collection>h2{font-size:31px}.kg-product-grid{grid-template-columns:1fr;gap:16px}.keepsakes-lightbox .kg-product-tile{display:grid;grid-template-columns:45% 55%;align-items:stretch}.kg-product-tile>.kp-preview{height:100%;aspect-ratio:auto;min-height:210px}.kg-product-tile>div:not(.kp-preview){padding:14px!important}.kg-product-tile strong{font-size:22px}.kg-product-tile small{font-size:14px;min-height:0}.kg-view-options{font-size:13px}.kg-description{font-size:15px}.kg-collection>p:first-of-type{font-size:11px;letter-spacing:.1em}.kg-preview-note{font-size:12px}}
 .kg-view-options{text-decoration:none}.keepsakes-lightbox .kp-flip{color:#32291c;background:#fffaf1;min-height:36px}
+
+.customer-gallery.lola-full-gallery{background:#faf6ef;padding:24px max(18px,calc((100% - 1240px)/2)) 40px;color:#241d15}
+.lola-full-gallery-header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 19px}
+.lola-full-gallery-header span{display:inline-flex;gap:6px;align-items:center;font:italic 15px Georgia,serif;color:#76551d}
+.lola-full-gallery-header h1{font-size:clamp(30px,4vw,52px);line-height:1.02;margin:9px 0 6px}
+.lola-full-gallery-header p{margin:0;color:#554737}
+.lola-full-gallery-header .secondary-action{flex-shrink:0}
+.lola-album-filter{display:flex;gap:18px;margin-bottom:16px;border-bottom:1px solid #d6c8b4}
+.lola-album-filter button{border:0;border-bottom:2px solid transparent;background:transparent;padding:8px 2px;color:#3c2918;font:inherit;cursor:pointer}
+.lola-album-filter button[aria-pressed=true]{border-bottom-color:#76551d;font-weight:600}
+.customer-gallery.lola-full-gallery .customer-photo-grid{padding:0;margin:0;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.customer-gallery.lola-full-gallery .customer-photo-grid article{background:#fffaf2;border:1px solid #ded3c3;border-radius:5px;padding:7px}
+.customer-gallery.lola-full-gallery .customer-photo-grid .photo-open img,
+.customer-gallery.lola-full-gallery .customer-photo-grid .photo-open video{width:100%;height:100%;object-fit:contain}
+.customer-gallery.lola-full-gallery .photo-open{aspect-ratio:4/3;background:#eee5d8}
+@media(max-width:740px){.lola-full-gallery-header{align-items:flex-start;flex-wrap:wrap}.customer-gallery.lola-full-gallery .customer-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

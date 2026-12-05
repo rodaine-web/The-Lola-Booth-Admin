@@ -125,7 +125,7 @@ export async function sessionAssets(sessionToken){
    mapped=mapped.map(a=>({...a,canDownload:a.included===true&&includedDownloads.has(a.media_id)}));
    const represented=new Set(mapped.map(a=>a.media_id)),commerce=await keepsakesSettings(albumId);for(const a of anchors)if(!represented.has(a.id))mapped.push({...a,media_id:a.id,kind:'COMPOSITE',branded:true,label:'Event photo',included:true,merchandise_eligible:commerce.enabled&&commerce.brandedMerchandise,digital_eligible:false,canDownload:a.lookup_download_allowed===true});
   }
-  const album=(await query('SELECT id,title FROM gallery_albums WHERE id=$1',[albumId])).rows[0];
+  const album=(await query('SELECT a.id,a.title,e.event_date FROM gallery_albums a LEFT JOIN events e ON e.id=a.event_id WHERE a.id=$1',[albumId])).rows[0];
   if(!mapped.length)continue;
   if(!albums.some(a=>a.id===albumId))albums.push(album);
   for(const a of mapped)if(!assets.some(row=>row.id===a.id))assets.push({...a,albumId});
