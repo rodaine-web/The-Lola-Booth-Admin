@@ -45,7 +45,7 @@ const descriptions = {
   'framed-photo': 'Ready to display.',
   'acrylic-display': 'Set between clear acrylic panels.',
   'metal-print': 'Printed on metal with a luminous finish.',
-  'premium-acrylic': 'UV printed directly onto acrylic.',
+  'premium-acrylic': 'A fine-art glossy print behind 1-inch-thick clear acrylic.',
 };
 const price = cents => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 
