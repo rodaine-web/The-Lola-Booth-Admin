@@ -8,11 +8,13 @@ import {query,transaction} from '../db/pool.js';
 import {AppError} from '../utils/errors.js';
 import {assertKeepsakesManager} from './keepsakes-admin-service.js';
 
-const api='https://apis-stage.whcc.com/api/v1';
+export const liveWhccBooks=()=>process.env.APP_ENV==='production'&&process.env.KEEPSAKES_WHCC_LIVE_ENABLED==='true';
+export const whccBooksEnabled=()=>process.env.APP_ENV==='staging'||liveWhccBooks();
+const api=()=>liveWhccBooks()?'https://apis.whcc.com/api/v1':'https://apis-stage.whcc.com/api/v1';
 const configured='/commerce/configured-products';
-const adminReturn='https://stagingadmin.thelolabooth.com/sales/keepsakes?tab=books';
+const adminReturn=()=>'https://'+(liveWhccBooks()?'admin':'stagingadmin')+'.thelolabooth.com/sales/keepsakes?tab=books';
 
-const photoOrigin='https://stagingapi.thelolabooth.com';
+const photoOrigin=()=>liveWhccBooks()?'https://api.thelolabooth.com':'https://stagingapi.thelolabooth.com';
 const photoLifetimeSeconds=20*60;
 const unavailable=()=>new AppError('The WHCC test photo is unavailable.',404,'WHCC_PHOTO_UNAVAILABLE');
 
@@ -36,7 +38,7 @@ async function authorizedDraftPhotos(draft){
 
 export async function whccDraftPhoto({draftId,revision,assetId,expires,signature}){
  const now=Math.floor(Date.now()/1000);
- if(process.env.APP_ENV!=='staging'||expires<=now||expires>now+photoLifetimeSeconds||!/^[A-Za-z0-9_-]{43}$/.test(signature))throw unavailable();
+ if(!whccBooksEnabled()||expires<=now||expires>now+photoLifetimeSeconds||!/^[A-Za-z0-9_-]{43}$/.test(signature))throw unavailable();
  const expected=photoSignature(draftId,revision,assetId,expires);
  if(!crypto.timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))throw unavailable();
  async function currentAsset(){
@@ -55,9 +57,9 @@ export async function whccDraftPhoto({draftId,revision,assetId,expires,signature
 }
 
 async function whcc(path,body,request,idempotencyKey){
- const key=process.env.WHCC_TEST_API_KEY;
- if(process.env.APP_ENV!=='staging'||!key)throw new AppError('WHCC editor requires the staging test key.',409,'WHCC_TEST_UNAVAILABLE');
- const response=await request(api+path,{
+ const key=liveWhccBooks()?process.env.WHCC_PRODUCTION_API_KEY:process.env.WHCC_TEST_API_KEY;
+ if(!whccBooksEnabled()||!key)throw new AppError('The WHCC credential is missing for this environment.',409,'WHCC_TEST_UNAVAILABLE');
+ const response=await request(api()+path,{
   method:body?'POST':'GET',
   headers:{Authorization:'Bearer '+key,'WHCC-API-Version':'2026-10',...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{}),...(body?{'Content-Type':'application/json'}:{})},
   body:body?JSON.stringify(body):undefined,
@@ -88,7 +90,7 @@ export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
   const expires=Math.floor(Date.now()/1000)+photoLifetimeSeconds;
   const images=draft.books[0].photos.map(assetId=>{
    const signature=photoSignature(draftId,draft.revision,assetId,expires);
-   const url=`${photoOrigin}/api/keepsakes/books/whcc-assets/${draftId}/${draft.revision}/${assetId}?expires=${expires}&signature=${signature}`;
+   const url=`${photoOrigin()}/api/keepsakes/books/whcc-assets/${draftId}/${draft.revision}/${assetId}?expires=${expires}&signature=${signature}`;
    return {url};
   });
   const result=await whcc(configured,{configuredProducts:[{productId:expected,selections,images}]},request);
@@ -98,12 +100,12 @@ export async function openWhccTestEditor(draftId,user,{request=fetch}={}){
   return id;
  });
  const result=await whcc(configured+'/'+encodeURIComponent(project)+'/edit-link',{
-  redirects:{complete:{text:'Return to Lola',url:adminReturn+'&whccEditor=%EDITOR_ID%'},cancel:{text:'Return to Lola',url:adminReturn}},
+  redirects:{complete:{text:'Return to Lola',url:adminReturn()+'&whccEditor=%EDITOR_ID%'},cancel:{text:'Return to Lola',url:adminReturn()}},
   settings:{hidePricing:true},
  },request);
  const editUrl=URL.parse(result.actions?.edit?.url||'');
- if(!editUrl||editUrl.origin!=='https://editor-stage.dragdrop.design'||editUrl.username||editUrl.password){
-  throw new AppError('WHCC did not return a staging editor link.',502,'WHCC_EDITOR_FAILED');
+ if(!editUrl||editUrl.origin!==(liveWhccBooks()?process.env.WHCC_LIVE_EDITOR_ORIGIN:'https://editor-stage.dragdrop.design')||editUrl.username||editUrl.password){
+  throw new AppError('WHCC did not return an approved editor link.',502,'WHCC_EDITOR_FAILED');
  }
  return {editUrl:editUrl.href};
 }
@@ -155,7 +157,7 @@ function bookPayload(configuredProductId,quantity,address){
 
 export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
  assertKeepsakesManager(user);
- if(process.env.APP_ENV!=='staging')throw unavailable();
+ if(!whccBooksEnabled()||(liveWhccBooks()&&process.env.KEEPSAKES_FULFILLMENT_ENABLED!=='true'))throw unavailable();
  return transaction(async()=>{
   const {rows:[draft]}=await query(`SELECT d.revision,d.status,d.approved_revision,p.configured_product_id,p.sandbox_submission_id,d.books
    FROM keepsakes_book_drafts d JOIN keepsakes_whcc_book_projects p ON p.draft_id=d.id AND p.revision=d.revision
@@ -166,13 +168,22 @@ export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
   if(draft.sandbox_submission_id)return {submissionId:draft.sandbox_submission_id};
   const id=draft.configured_product_id;
   const {rows:[payment]}=await query('SELECT * FROM keepsakes_book_test_payments WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision]);
-  if(!payment)throw new AppError('Complete Stripe test checkout for this revision first.',409,'WHCC_PAYMENT_REQUIRED');
+  if(!payment)throw new AppError('Complete Stripe checkout for this revision first.',409,'WHCC_PAYMENT_REQUIRED');
   const stripe=await keepsakesStripe('checkout/sessions/'+encodeURIComponent(payment.stripe_session_id));
-  if(stripe.livemode!==false||stripe.payment_status!=='paid'||stripe.status!=='complete'||stripe.currency!=='usd'||
+  if(stripe.livemode!==liveWhccBooks()||stripe.payment_status!=='paid'||stripe.status!=='complete'||stripe.currency!=='usd'||
     stripe.amount_subtotal!==payment.subtotal_cents||stripe.total_details?.amount_shipping!==payment.shipping_cents||
     stripe.automatic_tax?.status!=='complete'||stripe.metadata?.lola_book!==draftId||
     stripe.metadata?.revision!==String(draft.revision)){
-   throw new AppError('Stripe has not confirmed the matching test payment.',409,'WHCC_PAYMENT_REQUIRED');
+   throw new AppError('Stripe has not confirmed the matching payment.',409,'WHCC_PAYMENT_REQUIRED');
+  }
+  if(liveWhccBooks()){
+   if(typeof stripe.payment_intent!=='string'||!/^pi_[A-Za-z0-9]+$/.test(stripe.payment_intent))
+    throw new AppError('Stripe payment reference is unavailable.',409,'WHCC_PAYMENT_REQUIRED');
+   const intent=await keepsakesStripe('payment_intents/'+stripe.payment_intent+'?expand%5B%5D=latest_charge');
+   const charge=intent.latest_charge;
+   if(intent.status!=='succeeded'||intent.livemode!==true||intent.amount_received!==stripe.amount_total||
+    charge?.paid!==true||charge.amount_refunded!==0||charge.disputed!==false)
+    throw new AppError('Resolve the Stripe payment before sending this order to WHCC.',409,'WHCC_PAYMENT_REQUIRED');
   }
   const address=decryptSecretJson(payment.address_ciphertext);
   const collected=stripe.collected_information?.shipping_details?.address;
@@ -182,7 +193,7 @@ export async function submitWhccSandboxBook(draftId,user,{request=fetch}={}){
    throw new AppError('Stripe shipping must match the quoted address before fulfillment.',409,'WHCC_SHIPPING_MISMATCH');
   const payload=bookPayload(id,draft.books[0].copies,address);
   await quoteWhccSandboxBook(id,draft.books[0].copies,address,{request});
-  const result=await whcc('/commerce/submissions',payload,request,`lola-sandbox-book-${draftId}-${draft.revision}`);
+  const result=await whcc('/commerce/submissions',payload,request,`lola-${liveWhccBooks()?'live':'test'}-book-${draftId}-${draft.revision}`);
   if(typeof result.id!=='string'||!/^[A-Za-z0-9_-]{1,120}$/.test(result.id))throw new AppError('WHCC returned an invalid submission reference.',502,'WHCC_EDITOR_FAILED');
   await query('UPDATE keepsakes_whcc_book_projects SET sandbox_submission_id=$3 WHERE draft_id=$1 AND revision=$2',[draftId,draft.revision,result.id]);
   return {submissionId:result.id};

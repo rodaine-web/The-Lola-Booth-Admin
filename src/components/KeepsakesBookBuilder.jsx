@@ -26,7 +26,7 @@ function usePageArtwork(keys,commerce){
 }
 export default function KeepsakesBookBuilder(){
  const [params]=useSearchParams(), kind=params.get('kind');
- return stagingPreview&&['BOOK','ALBUM'].includes(kind)?<KeepsakePhotoSelection key={kind} kind={kind}/>:<LegacyBookBuilder/>;
+ return ['BOOK','ALBUM'].includes(kind)?<KeepsakePhotoSelection key={kind} kind={kind}/>:<LegacyBookBuilder/>;
 }
 
 function BookProofReview({draft,commerce}){
@@ -53,13 +53,13 @@ function BookProofReview({draft,commerce}){
    address.state=address.state.trim().toUpperCase();
    act(async()=>{const result=await commerce('drafts/'+draft.id+'/checkout',address);window.location.assign(result.url);});
   }}>
-   <p>Use the same US shipping address in Stripe test checkout.</p>
+   <p>Use the same US shipping address in Stripe checkout.</p>
    <label>Recipient name<input name="name" required /></label>
    <label>Street address<input name="addr1" required /></label>
    <label>City<input name="city" required /></label>
    <label>State<input name="state" maxLength={2} required /></label>
    <label>ZIP code<input name="zip" required /></label>
-   <button disabled={busy}>Open Stripe test checkout</button>
+   <button disabled={busy}>Open Stripe checkout</button>
   </form>}
 
   {error&&<p role="alert">{error}</p>}
