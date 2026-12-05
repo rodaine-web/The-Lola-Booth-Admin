@@ -134,7 +134,9 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const client = await one("INSERT INTO clients(name,email,client_type) VALUES('Synthetic Keepsakes Client','keepsakes-client@example.invalid','CORPORATE') RETURNING id");
     const gallery = await import('../server/src/services/private-gallery-service.js'), shop = await import('../server/src/services/keepsakes-service.js'), manager = await import('../server/src/services/keepsakes-admin-service.js');
     const core = await import('../server/src/services/keepsakes-core-catalogue-service.js');
-    const coreBefore = await core.keepsakesCoreCatalogue(); assert.equal(coreBefore.products.length,12); assert.ok(coreBefore.products.every(p=>p.retailCents===null&&!p.available));
+    const coreBefore = await core.keepsakesCoreCatalogue(); assert.equal(coreBefore.products.length,12); assert.equal(coreBefore.products.find(p=>p.key==='postcard').retailCents,999);
+    assert.ok(coreBefore.products.filter(p=>p.key!=='postcard').every(p=>p.retailCents===null));
+    assert.ok(coreBefore.products.every(p=>p.available===(p.key==='postcard')));
     await assert.rejects(core.saveCoreCataloguePrice('keychain',{retailCents:2499},stranger),{code:'FORBIDDEN'});
     await core.saveCoreCataloguePrice('keychain',{retailCents:2499},admin);
     const coreAfter=await core.keepsakesCoreCatalogue();assert.equal(coreAfter.products.find(p=>p.key==='keychain').retailCents,2499);assert.equal(coreAfter.products.find(p=>p.key==='keychain').available,true);
@@ -658,10 +660,12 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const imported=await upload(importedAlbum,'synthetic-fiesta-composite.jpg'),importedCode=(await photoLink(importedAlbum.id,imported.id)).url.split('/').at(-1),importedToken=(await photoAccess.directPhotoAccess('photo',importedCode)).token;
     assert.equal((await photoAccess.photoCollection(importedToken)).assets[0].merchandiseEligible,false);
     await manager.saveKeepsakesSettings(importedAlbum.id,{enabled:true,brandedMerchandise:true,originalSales:false,productIds:configured.map(p=>p.id)},admin);
-    const importedView=await photoAccess.photoCollection(importedToken),importedAsset=importedView.assets[0];assert.equal(importedAsset.kind,'COMPOSITE');assert.equal(importedAsset.retailMerchandiseEligible,true);assert.equal(importedAsset.retailDigitalEligible,false);assert.equal(importedView.assets.length,1);
+    const importedView=await photoAccess.photoCollection(importedToken),importedAsset=importedView.assets[0];assert.equal(importedAsset.kind,'COMPOSITE');assert.equal(importedAsset.retailMerchandiseEligible,true);assert.equal(importedAsset.retailDigitalEligible,true);assert.equal(importedView.assets.length,1);
     const postcardLine={...lines.find(l=>configured.find(p=>p.id===l.productId)?.catalogue_key==='postcard'),assetIds:[importedAsset.id]};const importedPostcardQuote=await shop.quoteKeepsakes('session',importedToken,{...cart,items:[postcardLine]});assert.equal(importedPostcardQuote.checkoutReady,true);
     const importedKeychainQuote=await shop.quoteKeepsakes('session',importedToken,{...cart,items:[{...lines[3],assetIds:[importedAsset.id]}]});assert.equal(importedKeychainQuote.checkoutReady,true);
-    await assert.rejects(shop.quoteKeepsakes('session',importedToken,{...cart,items:[{...lines[0],assetIds:[importedAsset.id]}]}),{code:'KEEPSAKES_PRODUCT_UNAVAILABLE'});
+    const importedEditQuote=await shop.quoteKeepsakes('session',importedToken,{email:cart.email,billingAddress:address,items:[{...lines[1],assetIds:[importedAsset.id]}]});
+    assert.equal(importedEditQuote.checkoutReady,true);
+    await assert.rejects(shop.quoteKeepsakes('session',importedToken,{...cart,items:[{...lines[0],assetIds:[importedAsset.id]}]}),{code:'KEEPSAKES_EDIT_SOURCE'});
     await manager.saveKeepsakesSettings(importedAlbum.id,{enabled:true,brandedMerchandise:false,originalSales:false,productIds:configured.map(p=>p.id)},admin);assert.equal((await photoAccess.photoCollection(importedToken)).assets[0].retailMerchandiseEligible,false);
     await assert.rejects(shop.quoteKeepsakes('session',importedToken,{...cart,items:[postcardLine]}),{code:'KEEPSAKES_PRODUCT_UNAVAILABLE'});
     await manager.saveKeepsakesSettings(importedAlbum.id,{enabled:true,brandedMerchandise:true,originalSales:false,productIds:configured.map(p=>p.id)},admin);
