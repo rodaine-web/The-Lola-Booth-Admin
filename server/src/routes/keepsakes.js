@@ -146,6 +146,13 @@ keepsakesPublicRouter.get('/orders/:token/items/:index/preview',asyncHandler(asy
 keepsakesPublicRouter.get('/orders/:token/edited/:id',asyncHandler(async(req,res)=>{const file=await editing.editedDownload(req.params.token,id.parse(req.params.id));res.type(file.mime).attachment(file.filename).send(file.bytes);}));
 keepsakesPublicRouter.get('/orders/:token',wrap(r=>shop.keepsakesOrderView(r.params.token)));
 keepsakesPublicRouter.get('/artwork/:token',asyncHandler(async(req,res)=>res.type('image/png').send(await keepsakesSupplierArtwork(req.params.token))));
+keepsakesPublicRouter.get('/whcc-print-test-artwork',asyncHandler(async(req,res)=>{
+ if(process.env.APP_ENV!=='staging')return res.sendStatus(404);
+ const {default:sharp}=await import('sharp');
+ const testImage=await sharp({create:{width:1800,height:1200,channels:3,background:'#96816e'}})
+  .withMetadata({density:300}).jpeg().toBuffer();
+ res.type('image/jpeg').send(testImage);
+}));
 keepsakesPublicRouter.get('/orders/:token/downloads/:id',asyncHandler(async(req,res)=>{const file=await shop.keepsakesDownload(req.params.token,id.parse(req.params.id));res.type(file.mime).attachment(file.filename).send(file.bytes);}));
 
 export const keepsakesAdminRouter=Router();
@@ -314,6 +321,17 @@ keepsakesAdminRouter.post('/editing/:id/:deliverable',requirePermission('write:o
 keepsakesAdminRouter.get('/books',wrap(r=>books.bookAdmin(r.user)));
 keepsakesAdminRouter.get('/books/whcc-qualification',wrap(r=>whccQualificationCatalogue(r.user)));
 keepsakesAdminRouter.post('/books/whcc-qualification',requirePermission('write:integrations'),wrap(r=>qualifyWhccConfiguration(r.body,r.user)));
+keepsakesAdminRouter.post('/whcc-print-test-reference',requirePermission('write:integrations'),wrap(async r=>{
+ const {assertKeepsakesManager}=await import('../services/keepsakes-admin-service.js');
+ assertKeepsakesManager(r.user);
+ if(process.env.APP_ENV!=='staging')throw new AppError('Staging only.',404,'NOT_FOUND');
+ const {product}=z.object({product:z.enum(['metal-print','premium-acrylic'])}).strict().parse(r.body);
+ const {configureWhccPrint,prepareWhccPrintSubmission}=await import('../services/keepsakes-whcc-print.js');
+ const {whccSandboxAddress}=await import('../services/keepsakes-whcc-editor.js');
+ const id=await configureWhccPrint(product,'https://stagingapi.thelolabooth.com/api/keepsakes/whcc-print-test-artwork',`lola-staging-shipping-${product}-v1`);
+ const {shippingCents}=await prepareWhccPrintSubmission(id,1,whccSandboxAddress);
+ return {id,shippingCents};
+}));
 keepsakesAdminRouter.post('/books/drafts/:id/whcc-test-submission',requirePermission('write:integrations'),wrap(async r=>{
  const {submitWhccSandboxBook}=await import('../services/keepsakes-whcc-editor.js');
  return submitWhccSandboxBook(id.parse(r.params.id),r.user);
