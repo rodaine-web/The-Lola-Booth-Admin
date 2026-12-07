@@ -52,6 +52,16 @@ test('Dropbox ingestion persists exact mappings and survives retries without pub
   assert.equal((await one('SELECT count(*)::int n FROM gallery_media')).n,2);
   const checkpoint=await one('SELECT cursor_ciphertext,last_error_code FROM gallery_dropbox_sources WHERE album_id=$1',[album.id]);assert.equal(checkpoint.last_error_code,'DROPBOX_SYNC_FAILED');assert.ok(!JSON.stringify(checkpoint.cursor_ciphertext).includes('cursor-'));
   interrupt=null;const retried=await sync.syncDropboxGallerySource(album.id,{connect,user});assert.equal(retried.replayed,1);assert.equal(retried.imported,1);assert.equal((await one('SELECT count(*)::int n FROM gallery_media')).n,3);
+  const {keepsakesDropboxSources}=await import('../server/src/services/keepsakes-dropbox-sources.js');
+  const [branded,original]=await Promise.all(['ONE.png','TWO.png'].map(filename=>one('SELECT id FROM gallery_media WHERE album_id=$1 AND filename=$2',[album.id,filename])));
+  const captureSession=await one('INSERT INTO gallery_photo_sessions(album_id,anchor_media_id) VALUES($1,$2) RETURNING id',[album.id,branded.id]);
+  await query("INSERT INTO gallery_session_assets(session_id,album_id,media_id,kind,label,branded,paired_original_media_id) VALUES($1,$2,$3,'PROCESSED','Branded',true,$4),($1,$2,$4,'ORIGINAL','Unbranded',false,NULL)",[captureSession.id,album.id,branded.id,original.id]);
+  const selected=[{mediaId:original.id,label:'Capture 2'},{mediaId:branded.id,label:'Capture 1'}];
+  const sources=await keepsakesDropboxSources(selected);
+  assert.deepEqual(sources.map(c=>[c.label,c.branded.id,c.unbranded.id]),[['Capture 2','id:one','id:two'],['Capture 1','id:one','id:two']]);
+  const legacy=await keepsakesDropboxSources(selected,{allowPairs:false});
+  assert.equal(legacy[0].branded,null);
+  assert.equal(legacy[1].unbranded,null);
   // Concurrent imports are fenced by a source lease. Pausing while bytes arrive
   // prevents the in-flight capture from being committed or checkpoint advanced.
   entries=[entry('four','FOUR.png')];let release,started;const waiting=new Promise(resolve=>{started=resolve;});interrupt=async()=>{started();await new Promise(resolve=>{release=resolve;});};

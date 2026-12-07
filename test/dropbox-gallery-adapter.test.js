@@ -11,6 +11,10 @@ function fixture({account={},downloadBytes=bytes,result=entry,status=200,page={e
  if(url.endsWith('/users/get_current_account'))return json({account_id:'dbid:test',email:'info@thelolabooth.com',email_verified:true,...account});
  if(url.endsWith('/files/get_metadata'))return json({'.tag':'folder',id:'id:event_folder',path_lower:'/fiesta/test'});
  if(url.endsWith('/files/list_folder')||url.endsWith('/files/list_folder/continue'))return json(page);
+ if(url.endsWith('/files/get_temporary_link')){
+  assert.deepEqual(JSON.parse(options.body),{path:`rev:${entry.rev}`});
+  return json({metadata:result,link:'https://dl.dropboxusercontent.com/apitl/test'});
+ }
  if(url.endsWith('/files/download')){const arg=JSON.parse(options.headers['Dropbox-API-Arg']);if('rev' in arg||arg.path!==`rev:${entry.rev}`)return new Response('Rev parameter is deprecated',{status:400});return new Response(downloadBytes,{status,headers:{'dropbox-api-result':JSON.stringify(result)}});}
  throw Error('Unexpected endpoint');};return {calls,fetcher};
 }
@@ -51,4 +55,14 @@ test('Provider errors never disclose credentials or returned error bodies',async
 test('Invalid cursors and provider pagination responses are rejected',async()=>{
  const f=fixture({page:{entries:[],cursor:'',has_more:false}}),client=await connectDropboxGallery({config,fetcher:f.fetcher});
  await assert.rejects(client.page('https://evil.invalid'),{code:'DROPBOX_CURSOR_INVALID'});await assert.rejects(client.page('id:event_folder'),{code:'DROPBOX_RESPONSE_INVALID'});
+});
+
+test('temporary source links preserve the imported file identity, revision and content hash',async()=>{
+ const source={id:entry.id,revision:entry.rev,hash:entry.content_hash};
+ const valid=await connectDropboxGallery({config,fetcher:fixture().fetcher});
+ assert.equal(await valid.temporaryLink(source),'https://dl.dropboxusercontent.com/apitl/test');
+ for(const change of [{id:'id:changed'},{rev:'changed'},{content_hash:'f'.repeat(64)}]){
+  const changed=await connectDropboxGallery({config,fetcher:fixture({result:{...entry,...change}}).fetcher});
+  await assert.rejects(changed.temporaryLink(source),{code:'DROPBOX_REVISION_CHANGED'});
+ }
 });
