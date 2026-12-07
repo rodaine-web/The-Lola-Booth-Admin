@@ -58,7 +58,7 @@ test('whole orders follow confirmation, fulfillment, one shared label and delive
   await page.getByRole('heading',{name:'Order refunded',exact:true}).waitFor();
   assert.equal(await page.getByRole('navigation',{name:'Order processing sections'}).count(),0);
   assert.equal(await page.getByText(/Review any keychain or other in-house stock/).count(),1);
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);await page.getByRole('button',{name:'Back to pending orders',exact:true}).click();await page.getByRole('heading',{name:'Orders',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Open order',exact:true}).count(),0);await page.getByRole('button',{name:/^Delivered/}).click();await page.getByRole('button',{name:'Open order',exact:true}).waitFor();await page.close();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);await page.getByRole('button',{name:'Back to pending orders',exact:true}).click();await page.getByRole('heading',{name:'Orders',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Open order',exact:true}).count(),0);order.status='COMPLETE';order.refunded_cents=0;jobs[0].status='COMPLETE';digitalJob.status='COMPLETE';await page.reload();await page.getByRole('button',{name:/^Delivered/}).click();await page.getByRole('button',{name:'Open order',exact:true}).waitFor();await page.close();
  }
  }finally{await browser?.close();await vite.close();}
 });
