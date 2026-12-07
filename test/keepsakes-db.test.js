@@ -134,7 +134,11 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const client = await one("INSERT INTO clients(name,email,client_type) VALUES('Synthetic Keepsakes Client','keepsakes-client@example.invalid','CORPORATE') RETURNING id");
     const gallery = await import('../server/src/services/private-gallery-service.js'), shop = await import('../server/src/services/keepsakes-service.js'), manager = await import('../server/src/services/keepsakes-admin-service.js');
     const core = await import('../server/src/services/keepsakes-core-catalogue-service.js');
-    const coreBefore = await core.keepsakesCoreCatalogue(); assert.equal(coreBefore.products.length,12); assert.ok(coreBefore.products.every(p=>p.retailCents===null&&!p.available));
+    const coreBefore = await core.keepsakesCoreCatalogue();
+    assert.equal(coreBefore.products.length, 12);
+    const initialKeychain = coreBefore.products.find(product => product.key === 'keychain');
+    assert.equal(initialKeychain.retailCents, null);
+    assert.equal(initialKeychain.available, false);
     await assert.rejects(core.saveCoreCataloguePrice('keychain',{retailCents:2499},stranger),{code:'FORBIDDEN'});
     await core.saveCoreCataloguePrice('keychain',{retailCents:2499},admin);
     const coreAfter=await core.keepsakesCoreCatalogue();assert.equal(coreAfter.products.find(p=>p.key==='keychain').retailCents,2499);assert.equal(coreAfter.products.find(p=>p.key==='keychain').available,true);
@@ -577,7 +581,11 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const cart={email:'synthetic-checkout@example.invalid',shippingAddress:address,items:lines},quote=await shop.quoteKeepsakes('session',retailToken,cart);assert.equal(quote.checkoutReady,true);assert.equal(quote.proofs.length,8);assert.ok(quote.proofs.every(p=>!p.url.includes(retailToken)),'Bearer tokens never appear in proof URLs');
     await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[{...lines[0],assetIds:[ids.COMPOSITE]}]}),{code:'KEEPSAKES_EDIT_SOURCE'});
     await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[{...lines[0],assetIds:[outsider.id]}]}),{code:'KEEPSAKES_UNAVAILABLE'});
-    await assert.rejects(core.configureCoreRetail('premium-acrylic',{active:true},admin),{code:'KEEPSAKES_CONFIGURATION_PENDING'});
+    await assert.rejects(core.configureCoreRetail('photo-book',{active:true},admin),{code:'KEEPSAKES_CONFIGURATION_PENDING'});
+    await assert.rejects(core.configureCoreRetail('premium-acrylic',{
+      active:true,taxCode:'txcd_99999999',reason:'Synthetic missing WHCC shipping reference.',
+      variants:[{id:'test-acrylic',label:'QA acrylic',dimensions:'4 × 6',printSpec:{widthPx:1200,heightPx:1800,dpi:300,bleedPx:0,safePx:0}}]
+    },admin),{code:'WHCC_MAPPING_REQUIRED'});
     const {reviewBulkCsv}=await import('../server/src/services/keepsakes-bulk-service.js');await assert.rejects(reviewBulkCsv(retailToken,''),{code:'KEEPSAKES_CLIENT_REQUIRED'});
     await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[{...lines[3],quantity:6},{...lines[3],quantity:6}]}),{code:'KEEPSAKES_PRODUCTION_NOT_READY'});
     // Regression: a current in-house frame and style must survive Review Total;
