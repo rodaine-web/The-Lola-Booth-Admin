@@ -26,7 +26,7 @@ function authorize(user){
 async function heldOrder(id){
  const {rows:[order]}=await query("SELECT * FROM keepsakes_orders WHERE id=$1 AND mode=$2 AND paid_at IS NOT NULL AND refunded_cents=0 FOR UPDATE",[id,keepsakesMode()]);
  if(!order||order.status!=='REQUIRES_REVIEW'||!['Event design order held for artwork review.','Test payment confirmed. Event design order held for artwork review.'].includes(order.last_error)||
-  !order.snapshot.items.length||!order.snapshot.items.every(item=>item.eventDesign&&['IN_HOUSE','LOB'].includes(item.product.provider)))throw unavailable();
+  !order.snapshot.items.some(item=>item.eventDesign)||!order.snapshot.items.every(item=>item.eventDesign?['IN_HOUSE','LOB'].includes(item.product.provider):item.product.provider==='DIGITAL_EDIT'))throw unavailable();
  return order;
 }
 async function privateArtwork(bytes){
@@ -58,7 +58,7 @@ export async function saveEventFront(id,index,raw,user){
  return transaction(async()=>{
   await lockKeepsakesOrder(id);
   const order=await heldOrder(id),item=order.snapshot.items[index];
-  if(!item)throw unavailable();
+  if(!item?.eventDesign)throw unavailable();
   const artwork=await normalizeEventFront(Buffer.from(image,'base64'),item);
   const {rows:[draft]}=await query(`INSERT INTO keepsakes_event_fulfillment_fronts(order_id,item_index,artwork)
    VALUES($1,$2,$3) ON CONFLICT(order_id,item_index) DO UPDATE
@@ -91,7 +91,8 @@ export async function releaseEventOrder(id,raw,user){
   await lockKeepsakesOrder(id);
   const order=await heldOrder(id),items=keepsakesSnapshot(order.snapshot).items;
   const {rows:fronts}=await query('SELECT item_index,revision,artwork FROM keepsakes_event_fulfillment_fronts WHERE order_id=$1 ORDER BY item_index',[id]);
-  if(fronts.length!==items.length||input.revisions.length!==items.length||fronts.some((front,index)=>front.item_index!==index||front.revision!==input.revisions[index])){
+  const printIndices=items.flatMap((item,index)=>item.eventDesign?[index]:[]);
+  if(fronts.length!==printIndices.length||input.revisions.length!==printIndices.length||fronts.some((front,index)=>front.item_index!==printIndices[index]||front.revision!==input.revisions[index])){
    throw conflict('Upload and review the current front artwork for every item before releasing the order.');
   }
   const stockNeeded=new Map();
@@ -109,7 +110,11 @@ export async function releaseEventOrder(id,raw,user){
   }
   const jobs=[];
   for(const [index,item] of items.entries()){
-   const front=fronts[index].artwork;
+   if(!item.eventDesign){
+    jobs.push({index,recipientIndex:0,provider:'DIGITAL_EDIT',status:'QUEUED',artwork:[]});
+    continue;
+   }
+   const front=fronts.find(row=>row.item_index===index).artwork;
    if(item.product.provider==='LOB'){
     if(keepsakesMode()==='TEST'&&(process.env.LOB_STAGING_TEST_ENABLED!=='true'||!process.env.LOB_TEST_API_KEY?.startsWith('test_')))throw conflict('Lob test mailing is unavailable in staging.');
     const backs=[];

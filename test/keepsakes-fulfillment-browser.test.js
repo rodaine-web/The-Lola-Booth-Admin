@@ -49,6 +49,15 @@ test('whole orders follow confirmation, fulfillment, one shared label and delive
   await page.screenshot({path:path.join(os.tmpdir(),`lola-guided-label-${width}.png`),fullPage:true});await page.getByRole('checkbox',{name:'All packages for this order have been handed to the carrier.',exact:true}).check();await page.getByRole('button',{name:'Mark order shipped',exact:true}).click();
   await page.getByRole('heading',{name:'Your order is on its way',exact:true}).waitFor();await page.getByRole('button',{name:'Refresh tracking',exact:true}).click();await page.getByText('Staging: test delivery',{exact:true}).click();await page.getByRole('button',{name:'Simulate delivered',exact:true}).click();await page.getByRole('heading',{name:'In-house items delivered',exact:true}).waitFor();assert.equal(labelPurchases,1,'Two products in one order use one label');assert.deepEqual(actions.map(a=>a.action),['CONFIRM','FULFILL','SHIP']);assert.ok(actions.every(a=>a.confirmed));
   await page.getByText('Order history & customer emails',{exact:true}).click();await page.getByRole('heading',{name:'Customer emails',exact:true}).waitFor();
+  order.status='REFUNDED';
+  order.refunded_cents=order.total_cents;
+  jobs[0].status='REQUIRES_REVIEW';
+  items[0].inventoryReserved=true;
+  digitalJob.status='REQUIRES_REVIEW';
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.getByRole('heading',{name:'Order refunded',exact:true}).waitFor();
+  assert.equal(await page.getByRole('navigation',{name:'Order processing sections'}).count(),0);
+  assert.equal(await page.getByText(/Review any keychain or other in-house stock/).count(),1);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);await page.getByRole('button',{name:'Back to pending orders',exact:true}).click();await page.getByRole('heading',{name:'Orders',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Open order',exact:true}).count(),0);await page.getByRole('button',{name:/^Delivered/}).click();await page.getByRole('button',{name:'Open order',exact:true}).waitFor();await page.close();
  }
  }finally{await browser?.close();await vite.close();}
