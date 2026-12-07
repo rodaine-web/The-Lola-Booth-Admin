@@ -1,3 +1,4 @@
+import {keepsakesDropboxSources} from "./keepsakes-dropbox-sources.js";
 import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,eventKeepsakesLiveEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
 import {allocateKeepsakesDiscount,itemNetCents,itemRangeCents} from '../../../shared/keepsakes-discounts.js';
@@ -206,7 +207,9 @@ export async function quoteKeepsakes(type,token,input){
    const {renderKeepsakesPostcardBack}=await import('./keepsakes-lob.js');
    for(const recipient of item.recipients)await renderKeepsakesPostcardBack({bytes,message:recipient.message,messageFont:recipient.messageFont,messageColor:recipient.messageColor,messageZone:variant.messageZone,backTemplate:variant.backTemplate,postcardArtworkColor:item.postcardArtworkColor});
   }
-  items.push({...item,units,previewTemplate:previewTemplateFor(product.catalogue_key,{variant}),backArtworkId,backArtworkChecksum,product:{id:product.id,key:product.catalogue_key,configurationVersion:product.updated_at,title:keepsakesCoreProduct(product.catalogue_key)?.title||product.title,category:product.category,provider:product.provider,retailCents:product.retail_cents,taxCode:product.tax_code},variant,assets:assets.map(a=>({id:a.id,mediaId:a.media_id,checksum:a.checksum,label:a.label,kind:a.kind})),returnAddress:product.provider==='LOB'?item.returnAddress:undefined});
+  const selectedAssets=assets.map(a=>({id:a.id,mediaId:a.media_id,checksum:a.checksum,label:a.label,kind:a.kind}));
+  const dropboxSources=await keepsakesDropboxSources(selectedAssets);
+  items.push({...item,units,dropboxSources,previewTemplate:previewTemplateFor(product.catalogue_key,{variant}),backArtworkId,backArtworkChecksum,product:{id:product.id,key:product.catalogue_key,configurationVersion:product.updated_at,title:keepsakesCoreProduct(product.catalogue_key)?.title||product.title,category:product.category,provider:product.provider,retailCents:product.retail_cents,taxCode:product.tax_code},variant,assets:selectedAssets,returnAddress:product.provider==='LOB'?item.returnAddress:undefined});
  }
  if(type==='session'){
   const totals=new Map();for(const i of items.filter(i=>i.product.provider==='IN_HOUSE'))totals.set(i.product.id,(totals.get(i.product.id)||0)+i.units);

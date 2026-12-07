@@ -1,3 +1,4 @@
+import {keepsakesDropboxSources,openKeepsakesDropboxSource} from "./keepsakes-dropbox-sources.js";
 import {keepsakesMode,keepsakesEmailAllowed} from '../../../shared/keepsakes-environment.js';
 import {orderHasGlobalHold} from '../../../shared/keepsakes-order-workflow.js';
 import {refundedOrderHold,remainingItemUnits} from '../../../shared/keepsakes-refunds.js';
@@ -93,8 +94,13 @@ export async function saveKeepsakesSettings(albumId,input,user){
 }
 export async function saveKeepsakesSession(albumId,input,user){
  assertKeepsakes();await assertFiestaReviewAccess(albumId,user);
- const data=z.object({anchorMediaId:z.uuid(),sourceRef:z.string().max(150).optional(),assets:z.array(z.object({mediaId:z.uuid(),kind:z.enum(['COMPOSITE','ORIGINAL','PROCESSED','EXTRACTED_CROP','BRANDED_STRIP']),label:z.string().min(1).max(100),sortOrder:z.number().int().min(0),branded:z.boolean(),merchandiseEligible:z.boolean(),digitalEligible:z.boolean(),included:z.boolean()})).min(1).max(100)}).parse(input);
+ const data=z.object({anchorMediaId:z.uuid(),sourceRef:z.string().max(150).optional(),assets:z.array(z.object({mediaId:z.uuid(),pairedOriginalMediaId:z.uuid().nullable().optional(),kind:z.enum(['COMPOSITE','ORIGINAL','PROCESSED','EXTRACTED_CROP','BRANDED_STRIP']),label:z.string().min(1).max(100),sortOrder:z.number().int().min(0),branded:z.boolean(),merchandiseEligible:z.boolean(),digitalEligible:z.boolean(),included:z.boolean()})).min(1).max(100)}).parse(input);
  if(new Set(data.assets.map(a=>a.mediaId)).size!==data.assets.length||!data.assets.some(a=>a.mediaId===data.anchorMediaId))throw new AppError('Include the session anchor once, with unique real source files.',422,'KEEPSAKES_SESSION_INVALID');
+ for(const asset of data.assets){
+  if(!asset.pairedOriginalMediaId)continue;
+  const original=data.assets.find(a=>a.mediaId===asset.pairedOriginalMediaId);
+  if(!asset.branded||asset.kind==='BRANDED_STRIP'||asset.kind==='COMPOSITE'||!original||original.branded||original.kind!=='ORIGINAL'||data.assets.filter(a=>a.pairedOriginalMediaId===original.mediaId).length!==1)throw new AppError('Pair each branded capture with one distinct unbranded original from the same session.',422,'KEEPSAKES_CAPTURE_PAIR_INVALID');
+ }
  return transaction(async()=>{
   const album=(await query('SELECT * FROM gallery_albums WHERE id=$1 FOR UPDATE',[albumId])).rows[0];
   const media=(await query("SELECT * FROM gallery_media WHERE album_id=$1 AND id=ANY($2::uuid[]) AND status<>'ARCHIVED' AND media_type='IMAGE' FOR UPDATE",[albumId,data.assets.map(a=>a.mediaId)])).rows;
@@ -109,13 +115,14 @@ export async function saveKeepsakesSession(albumId,input,user){
   }
   const session=(await query('INSERT INTO gallery_photo_sessions(album_id,anchor_media_id,source_ref,confirmed_by) VALUES($1,$2,$3,$4) ON CONFLICT(anchor_media_id) DO UPDATE SET source_ref=$3,confirmed_by=$4 RETURNING *',[albumId,data.anchorMediaId,data.sourceRef||null,user.id])).rows[0];
   await query('DELETE FROM gallery_session_assets WHERE session_id=$1',[session.id]);
-  for(const asset of data.assets)await query(`INSERT INTO gallery_session_assets(session_id,album_id,media_id,kind,label,sort_order,branded,merchandise_eligible,digital_eligible,included) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[session.id,albumId,asset.mediaId,asset.kind,asset.label,asset.sortOrder,asset.branded,asset.merchandiseEligible,asset.digitalEligible,asset.included]);
+  for(const asset of data.assets)await query(`INSERT INTO gallery_session_assets(session_id,album_id,media_id,kind,label,sort_order,branded,merchandise_eligible,digital_eligible,included,paired_original_media_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,[session.id,albumId,asset.mediaId,asset.kind,asset.label,asset.sortOrder,asset.branded,asset.merchandiseEligible,asset.digitalEligible,asset.included,asset.pairedOriginalMediaId||null]);
   await audit(user,'keepsakes_session_confirmed',session.id,{anchorMediaId:data.anchorMediaId,assets:data.assets});return session;
  });
 }
 export async function keepsakesAdminOrder(id,user){
  assertKeepsakesManager(user);
  const order=(await query(`SELECT * FROM (SELECT * FROM keepsakes_orders WHERE mode='${keepsakesMode()}') keepsakes_orders WHERE id=$1`,[id])).rows[0];if(!order)throw new AppError('Order unavailable.',404,'NOT_FOUND');
+ const captureSources=await Promise.all(order.snapshot.items.map(item=>orderCaptureSources(item)));
  const contact=decryptSecretJson(order.contact_ciphertext);delete contact.statusToken;delete order.contact_ciphertext;delete order.token_hash;delete order.checkout_url;
  order.snapshot=keepsakesSnapshot(order.snapshot);
  const emails=(await query("SELECT id,subject,status,failure_code,created_at FROM communications WHERE trigger_key='KEEPSAKES_TRANSACTIONAL' AND idempotency_key LIKE 'keepsakes:'||$1::text||':%' ORDER BY created_at",[id])).rows;
@@ -123,7 +130,18 @@ export async function keepsakesAdminOrder(id,user){
  const packages=(order.snapshot.shipping?.parcels||[]).map((p,index)=>({index,itemIndices:p.itemIndices.filter(i=>remainingItemUnits(order.snapshot.items[i])>0),itemQuantities:p.itemQuantities?Object.fromEntries(p.itemIndices.map(i=>[i,Math.min(p.itemQuantities[i]||0,remainingItemUnits(order.snapshot.items[i]))])):undefined,checkoutRate:p.rate,measurements:p.shipmentCiphertext?decryptSecretJson(p.shipmentCiphertext).parcels?.[0]:null,address:order.snapshot.items[p.itemIndices[0]]?.shippingAddress||contact.shippingAddress,label:labels.find(l=>l.parcel_index===index)||null})).filter(p=>p.itemIndices.length);
  const eventFronts=order.snapshot.items.some(item=>item.eventDesign)
   ?(await query('SELECT item_index,revision FROM keepsakes_event_fulfillment_fronts WHERE order_id=$1 ORDER BY item_index',[id])).rows:[];
- return {eventFronts,manualShipment:(await query('SELECT tracking,item_indices,shipped_at,delivered_at FROM keepsakes_manual_shipments WHERE order_id=$1',[id])).rows[0]||null,adjustments:(await query('SELECT id,action,scope,items,amount_cents,tax_cents,status,last_error,created_at FROM keepsakes_adjustments WHERE order_id=$1 ORDER BY created_at DESC',[id])).rows,order,contact,emails,packages,notificationPolicy:{testOnly:keepsakesMode()==='TEST',emailAllowed:keepsakesEmailAllowed(contact.email,order.mode)},fulfillments:(await query('SELECT * FROM keepsakes_fulfillments WHERE order_id=$1 ORDER BY item_index',[id])).rows,events:(await query('SELECT * FROM keepsakes_events WHERE order_id=$1 ORDER BY created_at DESC',[id])).rows};
+ return {eventFronts,captureSources:captureSources.map(captures=>captures.map(c=>({label:c.label,branded:c.branded?.filename||null,unbranded:c.unbranded?.filename||null,brandedIsStrip:c.brandedIsStrip}))),manualShipment:(await query('SELECT tracking,item_indices,shipped_at,delivered_at FROM keepsakes_manual_shipments WHERE order_id=$1',[id])).rows[0]||null,adjustments:(await query('SELECT id,action,scope,items,amount_cents,tax_cents,status,last_error,created_at FROM keepsakes_adjustments WHERE order_id=$1 ORDER BY created_at DESC',[id])).rows,order,contact,emails,packages,notificationPolicy:{testOnly:keepsakesMode()==='TEST',emailAllowed:keepsakesEmailAllowed(contact.email,order.mode)},fulfillments:(await query('SELECT * FROM keepsakes_fulfillments WHERE order_id=$1 ORDER BY item_index',[id])).rows,events:(await query('SELECT * FROM keepsakes_events WHERE order_id=$1 ORDER BY created_at DESC',[id])).rows};
+}
+function orderCaptureSources(item){
+ return item.dropboxSources ?? keepsakesDropboxSources(item.assets || [], {allowPairs:false});
+}
+export async function keepsakesAdminDropboxLink(orderId,itemIndex,captureIndex,role,user){
+ assertKeepsakesManager(user);
+ const {rows:[order]}=await query('SELECT snapshot FROM keepsakes_orders WHERE id=$1 AND mode=$2',[orderId,keepsakesMode()]);
+ const item=order?.snapshot.items[itemIndex];
+ if(!item)throw new AppError('Order source unavailable.',404,'NOT_FOUND');
+ const captures=await orderCaptureSources(item);
+ return openKeepsakesDropboxSource(captures[captureIndex]?.[role]);
 }
 export async function retryKeepsakesOrder(id,user){
  assertKeepsakesManager(user);
