@@ -1,3 +1,6 @@
+import { usMobile } from "../../../shared/gallery-notification-policy.js";
+import { notificationContactHash } from "../services/gallery-notification-service.js";
+import { encryptSecretJson } from "../services/integration-secrets.js";
 import {keepsakeStationInput} from '../../../shared/keepsake-station-input.js';
 import {bookingStationConfiguration} from '../services/keepsake-station-booking-service.js';
 import {queueWebsiteProposal} from '../services/website-proposal-handoff-service.js';
@@ -66,6 +69,29 @@ publicRouter.use('/workspaces', publicWorkspaceRouter);
 
 
 publicRouter.use(campaignPublicRouter);
+
+const textSignupSchema = z.object({ mobile: z.string().trim().max(32), consent: z.literal(true) }).strict();
+const textSignupConsent = "I agree to receive recurring promotional text messages from The LOLA Booth about Keepsakes offers. Consent is not a condition of purchase. Message frequency varies. Message and data rates may apply. Reply STOP to opt out or HELP for help.";
+
+publicRouter.get("/gallery/text-updates", (_req, res) => {
+  res.set("Cache-Control", "no-store").json({ ok: true });
+});
+
+publicRouter.post("/gallery/text-updates", asyncHandler(async (req, res) => {
+  const result = textSignupSchema.safeParse(req.body);
+  const mobile = result.success ? usMobile(result.data.mobile) : null;
+  if (!mobile) throw new AppError("Enter a valid U.S. mobile number and confirm your consent.", 422, "INVALID_TEXT_SIGNUP");
+
+  await query(
+    `INSERT INTO keepsakes_sms_marketing_signups
+       (contact_hash, contact_ciphertext, consent_text, consent_version, consent_source)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (contact_hash) DO NOTHING`,
+    [notificationContactHash("SMS", mobile), encryptSecretJson({ recipient: mobile }),
+     textSignupConsent, "2026-12-07", "/gallery/text-updates"]
+  );
+  res.set("Cache-Control", "no-store").status(201).json({ ok: true });
+}));
 
 publicRouter.post('/keepsake-station/preview',asyncHandler(async(req,res)=>{
  const payload=req.body;
