@@ -45,7 +45,7 @@ test('approved shop preserves the twelve-product catalogue and secure photo entr
    await page.getByRole('button',{name:'Find My Photos',exact:true}).click();await page.getByRole('alert').waitFor();
    await page.getByLabel('Your secure Lola Booth photo link').fill('https://staginggallery.thelolabooth.com/gallery/photo/synthetic-private-photo-link123456');
    await page.getByRole('button',{name:'Find My Photos',exact:true}).click();
-   await page.getByRole('heading',{name:'Your Lola Memories'}).waitFor();
+   await page.getByRole('heading',{name:'Your events'}).waitFor();
    assert.deepEqual(errors,[]);await page.close();
   }
  }finally{await browser?.close();await vite.close();}
