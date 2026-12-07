@@ -41,6 +41,40 @@ window.lolaStationBooking=function(form,{catalog,selections,business,onChange,ap
  if(new URLSearchParams(location.search).get('customerType')==='BUSINESS')form.querySelector('[name=customerType]').value='BUSINESS';
  let catalog={experiences:[],packages:[],addons:[]},chosen=new Map(),addons=new Map(),expanded=false,ready=false,busy=false,submissionId=crypto.randomUUID();
  const el=selector=>form.querySelector(selector);
+ const fieldMessages={
+  phone:'Enter a valid phone number.',eventDate:'Choose today or a later event date.',
+  email:'Enter a valid email address.',guestCount:'Enter a guest count from 1 to 100,000.',
+  eventStartTime:'Enter a valid start time.',eventEndTime:'Enter an end time different from the start time.'
+ };
+ const fieldErrors=new Map();
+ function clearFieldError(field){
+  const error=fieldErrors.get(field);if(!error)return;
+  error.remove();fieldErrors.delete(field);field.removeAttribute('aria-invalid');
+  const ids=(field.getAttribute('aria-describedby')||'').split(/\s+/).filter(id=>id&&id!==error.id);
+  if(ids.length)field.setAttribute('aria-describedby',ids.join(' '));else field.removeAttribute('aria-describedby');
+ }
+ function showFieldErrors(errors,status){
+  const messages=document.createElement('ul');
+  for(const [name,issues] of Object.entries(errors)){
+   const field=form.elements.namedItem(name);
+   if(!(field instanceof HTMLElement)||field.type==='hidden')continue;
+   const message=issues?.includes('This field is required.')?'This field is required.':fieldMessages[name]||'Check this field and try again.';
+   const label=field.labels?.[0]?.firstChild?.textContent.trim().replace(/\s\*$/,'');
+   if(!field.id)field.id='booking-input-'+name;
+   const inline=document.createElement('span');inline.className='field-error';inline.id=field.id+'-error';inline.textContent=message;
+   (field.closest('label')||field).insertAdjacentElement('afterend',inline);fieldErrors.set(field,inline);
+   field.setAttribute('aria-invalid','true');
+   field.setAttribute('aria-describedby',[field.getAttribute('aria-describedby'),inline.id].filter(Boolean).join(' '));
+   const item=document.createElement('li'),link=document.createElement('a');
+   link.href='#'+field.id;link.textContent=label?label+': '+message:message;
+   link.addEventListener('click',event=>{event.preventDefault();field.focus();});
+   item.append(link);messages.append(item);
+  }
+  if(!messages.childElementCount)return false;
+  status.textContent='Please correct the highlighted fields.';
+  status.append(messages);return true;
+ }
+ form.addEventListener('input',event=>clearFieldError(event.target));
  const businessEvents=['Corporate Event','Conference','Brand Activation','Product Launch','Trade Show','Company Celebration','Other Business Event'];
  const eventType=el('[name=eventType]');
  function cleanCelebrationEvents(){for(const option of [...eventType.options])if(/corporate/i.test(option.textContent))option.remove();}
@@ -115,6 +149,7 @@ window.lolaStationBooking=function(form,{catalog,selections,business,onChange,ap
  form.addEventListener('submit',async event=>{
   event.preventDefault();if(busy||!ready)return;
   const status=el('[data-form-status]');status.className='';
+  for(const field of fieldErrors.keys())clearFieldError(field);
   if(!chosen.size){status.textContent=business()?'Choose at least one experience.':'Choose at least one experience and its package.';status.focus();return;}
   if(!business()&&[...chosen.values()].some(x=>!x.packageId)){status.textContent='Choose a package for every selected experience.';status.focus();return;}
   const stationError=station.validate();if(stationError){status.textContent=stationError;status.focus();return;}
@@ -122,7 +157,7 @@ window.lolaStationBooking=function(form,{catalog,selections,business,onChange,ap
   const payload=Object.fromEntries(new FormData(form));payload.guestCount=Number(payload.guestCount);payload.marketing_email_opt_in=el('[name=marketing_email_opt_in]').checked;payload.formKind='BOOKING';payload.form_id='availability';payload.bookingVersion=2;if(catalog.pricingVersion)payload.pricingVersion=catalog.pricingVersion;payload.eventCategory=business()?'CUSTOM_PRODUCTION':'PRIVATE_CELEBRATION';payload.catalogKey=business()?'CUSTOM':'STANDARD';payload.submissionId=submissionId;payload.selections=[...chosen].map(([key,x])=>business()?{experienceId:x.experienceId,...(key==='virtual'?{virtualDuration}:{})}:{...x});if(station.payload())payload.keepsakeStation=station.payload();payload.addons=[...addons].map(([addonId,quantity])=>({addonId,quantity}));payload.landing_page_url=location.origin+location.pathname;
   try {for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','gclid','gbraid','wbraid']){const value=sessionStorage.getItem('lola_'+key);if(value)payload[key]=value;}payload.referrer_url=sessionStorage.getItem('lola_referrer_url')||document.referrer||'';}catch{}
   const button=el('button[type=submit]');busy=true;button.disabled=true;button.textContent='Submitting…';status.textContent='';
-  try {const response=await fetch(base+'/api/public/inquiries',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)});const data=await response.json().catch(()=>({}));if(!response.ok){const fields=data.error?.details?.fieldErrors;const guidance=fields?Object.entries(fields).map(([key,values])=>`${key}: ${values.join(' ')}`).join(' '):'';throw new Error(response.status===429?'We’re receiving too many requests right now. Please wait a little and try again.':guidance||data.error?.message||'We couldn’t submit your request right now. Your information is still here. Please try again.');}window.lolaTrackLeadConversion?.(data,submissionId);status.className='success';status.textContent=business()?'Your Quote Request Has Been Submitted! We’ve received your preferences. Our team will review your event and share a proposal with pricing. Your date is not reserved yet.':'Your Request Has Been Submitted! Thank you for choosing The LOLA Booth. We’ve received your event details and selected experiences. Our team will review availability and contact you with the next steps. Your date is not reserved yet.';const submittedAsBusiness=business();form.reset();station.reset();if(submittedAsBusiness)el('[name=customerType]').value='BUSINESS';updateMode();chosen.clear();virtualDuration='';addons.clear();submissionId=crypto.randomUUID();renderExperiences();renderAddons();summary();}
+  try {const response=await fetch(base+'/api/public/inquiries',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)});const data=await response.json().catch(()=>({}));if(!response.ok){const fields=data.error?.details?.fieldErrors;if(fields&&showFieldErrors(fields,status))return;throw new Error(response.status===429?'We’re receiving too many requests right now. Please wait a little and try again.':fields?'Check your booking details and try again.':data.error?.message||'We couldn’t submit your request right now. Your information is still here. Please try again.');}window.lolaTrackLeadConversion?.(data,submissionId);status.className='success';status.textContent=business()?'Your Quote Request Has Been Submitted! We’ve received your preferences. Our team will review your event and share a proposal with pricing. Your date is not reserved yet.':'Your Request Has Been Submitted! Thank you for choosing The LOLA Booth. We’ve received your event details and selected experiences. Our team will review availability and contact you with the next steps. Your date is not reserved yet.';const submittedAsBusiness=business();form.reset();station.reset();if(submittedAsBusiness)el('[name=customerType]').value='BUSINESS';updateMode();chosen.clear();virtualDuration='';addons.clear();submissionId=crypto.randomUUID();renderExperiences();renderAddons();summary();}
   catch(error){status.textContent=error.message;}
   finally {busy=false;button.disabled=false;button.textContent=submitLabel();status.focus();}
  });

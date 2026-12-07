@@ -96,8 +96,10 @@ export const inquirySchema = baseInquirySchema
       if(value.eventDate && ((!Number.isFinite(new Date(value.eventDate+'T12:00:00Z').getTime()) || new Date(value.eventDate+'T12:00:00Z').toISOString().slice(0,10)!==value.eventDate) || value.eventDate<new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())))ctx.addIssue({code:'custom',path:['eventDate'],message:'Choose a valid future event date.'});
       for(const field of ['eventStartTime','eventEndTime'])if(value[field]&&!/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value[field]))ctx.addIssue({code:'custom',path:[field],message:'Choose a valid time.'});
       if(value.eventStartTime===value.eventEndTime)ctx.addIssue({code:'custom',path:['eventEndTime'],message:'Start and end times must differ.'});
-      if(value.phone && !/^[+()\d .-]+$/.test(value.phone))ctx.addIssue({code:'custom',path:['phone'],message:'Enter a valid phone number.'});
-      if(value.phone && (value.phone.replace(/\D/g,'').length<7 || value.phone.replace(/\D/g,'').length>15))ctx.addIssue({code:'custom',path:['phone'],message:'Enter a valid phone number.'});
+      if(value.phone){
+        const digits=value.phone.replace(/\D/g,'').length;
+        if(!/^[+()\d .-]+$/.test(value.phone)||digits<7||digits>15)ctx.addIssue({code:'custom',path:['phone'],message:'Enter a valid phone number.'});
+      }
       if(value.guestCount>100000)ctx.addIssue({code:'custom',path:['guestCount'],message:'Guest count is too large.'});
     }
     if(value.selections&&value.customerType!=='BUSINESS'&&value.selections.some(x=>!x.packageId))ctx.addIssue({code:'custom',path:['selections'],message:'Choose a package for each experience.'});

@@ -28,6 +28,23 @@ test('Step 4 station configuration shares allowance, enforces minimum, and price
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:fileURLToPath(new URL(`booking-${width}.png`,output)),fullPage:true});
   page.once('dialog',d=>d.accept());await page.locator('[data-station-enable]').uncheck();assert.equal(await page.locator('.station-config').count(),0);
   await page.locator('[data-experience="glam"]').uncheck();await page.locator('[data-experience="vogue"]').uncheck();await page.locator('[data-experience="360"]').check();await page.locator('[data-experience-package="360"]').selectOption('video');assert.equal(await page.locator('.booking-keepsake-station').isVisible(),false);
+  await page.route('**/api/public/inquiries',r=>r.fulfill({status:422,json:{error:{details:{fieldErrors:{
+   phone:['Enter a valid phone number.','Enter a valid phone number.'],eventDate:['Internal date validation text']
+  }}}}}));
+  const form=page.locator('[data-multi-booking]');
+  await form.evaluate(form=>{form.reportValidity=()=>true;form.dispatchEvent(new Event('submit',{cancelable:true}));});
+  const status=page.locator('[data-form-status]');
+  await status.getByText('Please correct the highlighted fields.').waitFor();
+  assert.equal(await status.getByRole('link').count(),2);
+  assert.doesNotMatch(await status.textContent(),/Internal date validation/);
+  const phone=form.locator('[name=phone]');
+  const messageId=await phone.getAttribute('aria-describedby');
+  assert.equal(await phone.getAttribute('aria-invalid'),'true');
+  assert.equal(await page.locator('#'+messageId).textContent(),'Enter a valid phone number.');
+  await status.getByRole('link',{name:/valid phone/}).click();
+  assert.equal(await phone.evaluate(field=>document.activeElement===field),true);
+  await phone.fill('3125550123');
+  assert.equal(await phone.getAttribute('aria-invalid'),null);
   assert.deepEqual(errors,[]);await page.close();
  }
  }finally{await browser?.close();await vite.close();}

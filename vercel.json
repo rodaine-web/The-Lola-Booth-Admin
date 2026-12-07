@@ -77,12 +77,18 @@
     },
     {
       "source": "/(.*)",
+      "missing": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
       "headers": [
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow, noarchive"
         }
       ]
+    },
+    {
+      "source": "/((?!shop(?:/?$|/collection/?$|/products/(?:edited-photo|edited-strip|edited-package|keychain|magnet|acrylic-display|jacketed-print|framed-photo|postcard|premium-acrylic|photo-book|metal-print)/?$)|robots\\.txt$|sitemap\\.xml$).*)",
+      "has": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }]
     },
     {
       "source": "/(.*)",
@@ -584,11 +590,41 @@
       "destination": "/staging-site/pay.html?token=:token"
     },
     {
-      "source": "/(.*)",
+      "source": "/robots.txt",
+      "has": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "destination": "/shop-discovery/robots.txt"
+    },
+    {
+      "source": "/sitemap.xml",
+      "has": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "destination": "/shop-discovery/sitemap.xml"
+    },
+    {
+      "source": "/shop",
+      "has": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "destination": "/shop-discovery/home.html"
+    },
+    {
+      "source": "/shop/collection",
+      "has": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "destination": "/shop-discovery/collection.html"
+    },
+    {
+      "source": "/shop/products/:key(edited-photo|edited-strip|edited-package|keychain|magnet|acrylic-display|jacketed-print|framed-photo|postcard|premium-acrylic|photo-book|metal-print)",
+      "has": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "destination": "/shop-discovery/:key.html"
+    },
+    {
+      "source": "/robots.txt",
+      "missing": [{ "type": "host", "value": "shop\\.thelolabooth\\.com" }],
+      "destination": "/shop-discovery/private-robots.txt"
+    },
+    {
+      "source": "/((?!sitemap\\.xml$).*)",
       "destination": "/admin.html"
     }
   ],
-  "buildCommand": "npm run build && mv dist/index.html dist/admin.html",
+  "buildCommand": "npm run build && node scripts/build-shop-discovery.js && mv dist/index.html dist/admin.html",
   "redirects": [
     {
       "source": "/",
