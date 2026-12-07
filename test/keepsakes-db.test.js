@@ -579,7 +579,7 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const cart={email:'synthetic-checkout@example.invalid',shippingAddress:address,items:lines},quote=await shop.quoteKeepsakes('session',retailToken,cart);assert.equal(quote.checkoutReady,true);assert.equal(quote.proofs.length,8);assert.ok(quote.proofs.every(p=>!p.url.includes(retailToken)),'Bearer tokens never appear in proof URLs');
     await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[{...lines[0],assetIds:[ids.COMPOSITE]}]}),{code:'KEEPSAKES_EDIT_SOURCE'});
     await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[{...lines[0],assetIds:[outsider.id]}]}),{code:'KEEPSAKES_UNAVAILABLE'});
-    await assert.rejects(core.configureCoreRetail('premium-acrylic',{active:true},admin),{code:'KEEPSAKES_CONFIGURATION_PENDING'});
+    await assert.rejects(core.configureCoreRetail('photo-book',{active:true},admin),{code:'KEEPSAKES_CONFIGURATION_PENDING'});
     const {reviewBulkCsv}=await import('../server/src/services/keepsakes-bulk-service.js');await assert.rejects(reviewBulkCsv(retailToken,''),{code:'KEEPSAKES_CLIENT_REQUIRED'});
     await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[{...lines[3],quantity:6},{...lines[3],quantity:6}]}),{code:'KEEPSAKES_PRODUCTION_NOT_READY'});
     // Regression: a current in-house frame and style must survive Review Total;
@@ -723,6 +723,37 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const refundSnapshot={items:discountedItems,discount:{code:'EXACT',cents:1001}},refundQuote=await one('INSERT INTO keepsakes_quotes(album_id,scope_hash,snapshot,contact_ciphertext,subtotal_cents,shipping_cents,tax_cents,total_cents,checkout_ready) VALUES($1,$2,$3,$4,3000,0,0,1999,true) RETURNING id',[retailAlbum.id,crypto.randomBytes(32).toString('hex'),JSON.stringify(refundSnapshot),newOrder.contact_ciphertext]);
     const discountedRefundOrder=await one("INSERT INTO keepsakes_orders(quote_id,album_id,status,token_hash,contact_ciphertext,snapshot,subtotal_cents,shipping_cents,tax_cents,total_cents,paid_at,stripe_payment_intent,item_refunds_managed) VALUES($1,$2,'PAID',$3,$4,$5,3000,0,0,1999,now(),'pi_discountRefund',true) RETURNING id",[refundQuote.id,retailAlbum.id,crypto.randomBytes(32).toString('hex'),newOrder.contact_ciphertext,JSON.stringify(refundSnapshot)]);await query("INSERT INTO keepsakes_fulfillments(order_id,item_index,provider,status) VALUES($1,0,'IN_HOUSE','AWAITING_PRODUCTION')",[discountedRefundOrder.id]);
     for(const expected of [667,666,666]){const refund=await adjustments.previewKeepsakesAdjustment(discountedRefundOrder.id,{scope:'ITEMS',action:'REFUND',items:[{index:0,quantity:1}],reason:'Synthetic exact discounted-unit refund'},admin);assert.equal(refund.amountCents,expected);await adjustments.executeKeepsakesAdjustment(discountedRefundOrder.id,refund.id,{confirmed:true},admin);}assert.equal((await one('SELECT refunded_cents FROM keepsakes_orders WHERE id=$1',[discountedRefundOrder.id])).refunded_cents,1999,'Refunds cannot return the undiscounted list price');
+
+    // Qualify a paid event print and digital edit in the same checkout.
+    process.env.KEEPSAKES_EVENT_TEST_ENABLED='true';
+    const {addSample}=await import('../server/src/services/keepsakes-event-samples.js');
+    const {saveEventFront,releaseEventOrder}=await import('../server/src/services/keepsakes-event-fulfillment.js');
+    const {sample}=await addSample(retailAlbum.id,'keychain',{
+      image:edited.toString('base64'),orientation:'square',count:1,label:'Synthetic keychain',enabled:true
+    });
+    const mixedEventLine={...lines[3],eventDesign:{id:sample.id,revision:sample.revision}};
+    const mixedEventQuote=await shop.quoteKeepsakes('session',retailToken,{...cart,items:[lines[0],mixedEventLine]});
+    assert.equal(mixedEventQuote.checkoutReady,true);
+    await assert.rejects(shop.quoteKeepsakes('session',retailToken,{...cart,items:[mixedEventLine,lines[3]]}),{code:'KEEPSAKES_EVENT_CART_MIXED'});
+    await shop.checkoutKeepsakes('session',retailToken,mixedEventQuote.quoteId,{proofReviewed:true,printApprovalVersion:mixedEventQuote.printApprovalVersion});
+    const mixedEvent=await one('SELECT * FROM keepsakes_orders WHERE quote_id=$1',[mixedEventQuote.quoteId]);
+    await deliver({...paidEvent,id:'evt_mixedEventPaid',data:{object:{...paidEvent.data.object,id:mixedEvent.stripe_session_id,
+      amount_total:mixedEventQuote.totalCents,payment_intent:'pi_mixedEvent',metadata:{keepsakes_order_id:mixedEvent.id}}}});
+    assert.equal((await one('SELECT status FROM keepsakes_orders WHERE id=$1',[mixedEvent.id])).status,'REQUIRES_REVIEW');
+    await assert.rejects(saveEventFront(mixedEvent.id,0,{image:edited.toString('base64')},admin),{code:'EVENT_FULFILLMENT_UNAVAILABLE'});
+    const keychainFront=await sharp(edited).resize(600,600).png().toBuffer();
+    const {revision}=await saveEventFront(mixedEvent.id,1,{image:keychainFront.toString('base64')},admin);
+    assert.equal((await releaseEventOrder(mixedEvent.id,{confirmed:true,revisions:[revision]},admin)).jobs,2);
+    const mixedJobs=(await query('SELECT item_index,provider,status FROM keepsakes_fulfillments WHERE order_id=$1 ORDER BY item_index',[mixedEvent.id])).rows;
+    assert.deepEqual(mixedJobs,[
+      {item_index:0,provider:'DIGITAL_EDIT',status:'QUEUED'},
+      {item_index:1,provider:'IN_HOUSE',status:'QUEUED'}
+    ]);
+    await deliver({id:'evt_mixedEventRefund',type:'charge.refunded',livemode:false,data:{object:{
+      id:'ch_mixedEvent',payment_intent:'pi_mixedEvent',amount_refunded:mixedEventQuote.totalCents
+    }}});
+    assert.equal((await one('SELECT status FROM keepsakes_orders WHERE id=$1',[mixedEvent.id])).status,'REFUNDED');
+    delete process.env.KEEPSAKES_EVENT_TEST_ENABLED;
 
     await query("UPDATE keepsakes_orders SET refunded_cents=total_cents,status='REFUNDED' WHERE id=$1",[newOrder.id]);await assert.rejects(editing.editedDownload(statusToken,outputs[0].id),{code:'KEEPSAKES_EDIT_UNAVAILABLE'});
     }

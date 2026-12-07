@@ -107,7 +107,7 @@ const addressForProdigi=a=>({line1:a.address1,line2:a.address2||'',townOrCity:a.
 export {addressForProdigi};
 export async function quoteKeepsakes(type,token,input){
  const cart=keepsakesCart.parse(input),scope=await keepsakesScope(type,token),{settings,products}=await availableProducts(scope),items=[],issues=[],warnings=[];
- if(cart.items.some(item=>item.eventDesign)&&cart.items.some(item=>!item.eventDesign))throw new AppError('Check out event-designed keepsakes separately from other items.',422,'KEEPSAKES_EVENT_CART_MIXED');
+ const hasEventDesign=cart.items.some(item=>item.eventDesign);
  const shippingSettings=await shippingConfig();let shippingSnapshot=null;
  if(!settings.enabled)throw new AppError('Shopping is not enabled for this gallery.',409,'KEEPSAKES_GALLERY_DISABLED');
  if(cart.items.reduce((sum,item)=>sum+item.quantity*Math.max(1,item.recipients.length),0)>100)throw new AppError('Use up to 100 physical units per purchase.',422,'KEEPSAKES_CART_LIMIT');
@@ -115,6 +115,7 @@ export async function quoteKeepsakes(type,token,input){
  for(const item of cart.items){
   const product=products.find(p=>p.id===item.productId),variant=product?.variants.find(v=>v.id===item.variantId);
   if(!product||!variant){const current=(await query('SELECT catalogue_key,title,active,verified FROM keepsakes_products WHERE id=$1',[item.productId])).rows[0];const label=keepsakesCoreProduct(current?.catalogue_key)?.title||current?.title||'This keepsake';throw new AppError(`${label}: ${product&&!variant?'the selected style changed. Edit this item and choose a current style.':current?.active&&current?.verified?'ordering is not enabled for these Gallery photos. Choose an eligible photo or remove this item.':'ordering is currently unavailable. Remove this item to continue with the rest of your cart.'}`,409,'KEEPSAKES_PRODUCT_UNAVAILABLE');}
+  if(hasEventDesign&&!item.eventDesign&&product.provider!=='DIGITAL_EDIT')throw new AppError('Check out standard physical products separately from event-designed keepsakes.',422,'KEEPSAKES_EVENT_CART_MIXED');
   if(!keepsakesProviderAllowed(product.provider))throw new AppError('This product is coming soon.',409,'KEEPSAKES_CONFIGURATION_PENDING');
   const assets=item.assetIds.map(id=>scope.assets.find(a=>a.id===id));
   if(assets.some(a=>!a||a.allowedProductIds&&!a.allowedProductIds.includes(product.id)))throw unavailable();
