@@ -144,8 +144,8 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
   const items = cart.filter(item => item.collection === collection);
   function openPaymentCart(){
     setSaveError('');
-    if(paymentCart.some(row=>!row.eventDesign)){
-      setSaveError('Complete or remove the other items in your shopping cart before checking out event keepsakes.');
+    if(paymentCart.some(row=>!row.eventDesign&&products.find(product=>product.productId===row.productId)?.route!=='DIGITAL_EDIT')){
+      setSaveError('Remove standard physical products before checking out event-designed keepsakes. Digital edits can stay in this cart.');
       return;
     }
     const rows=[];

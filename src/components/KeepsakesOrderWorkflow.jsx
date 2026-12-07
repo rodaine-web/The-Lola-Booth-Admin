@@ -24,7 +24,9 @@ function EventArtworkReview({id,data,writable,busy,act}){
  const path=`${base}/orders/${id}/event-fulfillment`;
  const items=data.order.snapshot.items;
  const fronts=data.eventFronts||[];
- const revisions=items.map((_,index)=>fronts.find(front=>front.item_index===index)?.revision);
+ const printItems=items.map((item,index)=>({item,index})).filter(({item})=>item.eventDesign);
+ const revisionFor=index=>fronts.find(front=>front.item_index===index)?.revision;
+ const revisions=printItems.map(({index})=>revisionFor(index));
  function upload(index){
   const file=files[index];
   setConfirmed(false);
@@ -42,8 +44,8 @@ function EventArtworkReview({id,data,writable,busy,act}){
  }
  return <section className="kw-step-panel">
   <h2>Prepare event keepsake artwork</h2>
-  <p>Download the ordered captures and upload the finished print front for each item. Postcards enter the Lob {data.order.mode==='TEST'?'test ':''}proof queue for separate approval.</p>
-  {items.map((item,index)=><article key={index} className="kw-package">
+  <p>Download the ordered captures and upload the finished front for each print. Any digital edits in this order enter the editing queue when you release it. Postcards enter the Lob {data.order.mode==='TEST'?'test ':''}proof queue for separate approval.</p>
+  {printItems.map(({item,index})=><article key={index} className="kw-package">
    <h3>{item.product.title} · {item.eventDesign.orientation} · {item.assets.length} photo(s)</h3>
    <p>{item.eventDesign.label||item.eventDesign.id}</p>
    <ol>{item.assets.map((capture,position)=><li key={capture.id}>
@@ -51,10 +53,10 @@ function EventArtworkReview({id,data,writable,busy,act}){
      Download capture {position+1}{capture.label?` · ${capture.label}`:''}
     </button>
    </li>)}</ol>
-   <label>Print-ready front<input key={revisions[index]||'empty'} type="file" accept="image/png,image/jpeg" disabled={!writable||busy}
+   <label>Print-ready front<input key={revisionFor(index)||'empty'} type="file" accept="image/png,image/jpeg" disabled={!writable||busy}
     onChange={event=>setFiles(current=>({...current,[index]:event.target.files[0]}))}/></label>
    <button type="button" disabled={!writable||busy||!files[index]} onClick={()=>upload(index)}>Save print front</button>
-   {revisions[index]&&<button type="button" disabled={!writable||busy} onClick={()=>act(()=>api.download(`${path}/front/${index}`,`print-front-${index+1}.png`),'Print front downloaded.')}>Download saved front for review</button>}
+   {revisionFor(index)&&<button type="button" disabled={!writable||busy} onClick={()=>act(()=>api.download(`${path}/front/${index}`,`print-front-${index+1}.png`),'Print front downloaded.')}>Download saved front for review</button>}
   </article>)}
   <label className="kw-confirm"><input type="checkbox" checked={confirmed} disabled={!writable||busy||revisions.some(revision=>!revision)}
    onChange={event=>setConfirmed(event.target.checked)}/>I reviewed every print front against the selected design and ordered captures.</label>
@@ -76,7 +78,7 @@ export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialL
  useEffect(()=>{if(data&&initialLane==='REVIEW'&&jobs.some(j=>j.status==='REQUIRES_REVIEW')){setLane(orderLane(jobs.find(j=>j.status==='REQUIRES_REVIEW').provider));return;}if(data&&!jobs.some(j=>orderLane(j.provider)===lane))setLane(jobs.some(j=>orderLane(j.provider)==='DIGITAL')?'DIGITAL':jobs.some(j=>orderLane(j.provider)==='IN_HOUSE')?'IN_HOUSE':'INTEGRATION');},[data?.order.id,jobs.length]);
  async function act(work,message){setBusy(true);setError('');setNotice('');try{await work();await load();setChecked(false);setLabelApproval({});setNotice(message);onChange();heading.current?.focus();}catch(e){setError(e.message);}finally{setBusy(false);}}
  const progress=action=>act(()=>api.post(`${base}/orders/${id}/progress`,{action,confirmed:true,...(action==='SHIP'&&!packages.length?{tracking:inHouse.filter(j=>j.status==='FULFILLED').map(j=>({jobId:j.id,...manual[j.id]}))}:{})}),{CONFIRM:'Order confirmed. Your print files are ready for fulfillment.',FULFILL:'Order fulfilled. Create the shipping label below.',SHIP:'Order marked shipped. The customer’s shipping email is queued.'}[action]);
- const artworkHold=data?.order.status==='REQUIRES_REVIEW'&&['Event design order held for artwork review.','Test payment confirmed. Event design order held for artwork review.'].includes(data?.order.last_error)&&data.order.snapshot.items.every(item=>item.eventDesign);
+ const artworkHold=data?.order.status==='REQUIRES_REVIEW'&&['Event design order held for artwork review.','Test payment confirmed. Event design order held for artwork review.'].includes(data?.order.last_error)&&data.order.snapshot.items.some(item=>item.eventDesign);
  const canProcess=canFulfill&&!orderHasGlobalHold(data?.order,jobs);
  const allLabelsReady=packages.length>0&&packages.every(p=>p.label?.status==='READY');
  const confirmedPackages=packages.filter(p=>p.label?.status==='READY');

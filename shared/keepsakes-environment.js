@@ -8,7 +8,7 @@ export function eventKeepsakesLiveEnabled(config=process.env){
   &&config.KEEPSAKES_EVENT_LOB_LIVE_ENABLED==='true'&&/^live_(?!pub)[A-Za-z0-9_]+$/.test(config.LOB_LIVE_API_KEY||'');
 }
 export function eventKeepsakesEnabled(config=process.env){
- return config.APP_ENV==='staging'||eventKeepsakesLiveEnabled(config);
+ return config.APP_ENV==='staging'||(config.APP_ENV==='test'&&config.NODE_ENV==='test'&&config.KEEPSAKES_EVENT_TEST_ENABLED==='true')||eventKeepsakesLiveEnabled(config);
 }
 export function keepsakesProviderAllowed(provider,config=process.env){
  if(provider==='WHCC')return config.APP_ENV==='staging'?Boolean(config.WHCC_TEST_API_KEY):
