@@ -1,3 +1,4 @@
+import {catalogPackageFeatureLabels} from '../../shared/package-entitlements.js';
 import {useState,useEffect} from 'react';
 import {businessPlanTiers,businessPlanNames,businessIncludedCount} from '../../shared/business-plans.js';
 import {experienceKey} from '../../shared/proposal-scenario.js';
@@ -8,7 +9,7 @@ export default function BusinessPlanPicker({experiences,packages,selected,onChan
  const [tier,setTier]=useState(existing?.tier_key||'EVENT');
  useEffect(()=>{if(existing?.tier_key)setTier(existing.tier_key);},[existing?.tier_key]);
  function choose(rows,nextTier=tier){
-  onChange(rows.map(exp=>{if(experienceKey(exp)==='virtual')return exp;const p=packages.find(p=>p.active!==false&&p.experience_id===(exp.experience_id||exp.id)&&p.pricing_profile?.businessPlan&&p.tier_key===nextTier);if(!p)return {...exp,packages:[]};return {...exp,experience_id:exp.experience_id||exp.id,name:exp.name,price:Number(p.starting_price),packages:[{package_id:p.id,name:p.name,price:Number(p.starting_price),priceIsBaseRate:true,description:p.description,features:p.website_features,included_hours:p.included_hours}]};}));
+  onChange(rows.map(exp=>{if(experienceKey(exp)==='virtual')return exp;const p=packages.find(p=>p.active!==false&&p.experience_id===(exp.experience_id||exp.id)&&p.pricing_profile?.businessPlan&&p.tier_key===nextTier);if(!p)return {...exp,packages:[]};return {...exp,experience_id:exp.experience_id||exp.id,name:exp.name,price:Number(p.starting_price),packages:[{package_id:p.id,name:p.name,price:Number(p.starting_price),priceIsBaseRate:true,description:p.description,features:catalogPackageFeatureLabels(p),included_hours:p.included_hours}]};}));
  }
  const virtualExperience=experiences.find(x=>experienceKey(x)==='virtual');
  const virtualPackages=packages.filter(p=>p.active!==false&&p.experience_id===virtualExperience?.id&&p.pricing_profile?.virtual);

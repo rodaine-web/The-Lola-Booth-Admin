@@ -34,6 +34,15 @@ export function packageEntitlementLabels(item){
  ].filter(Boolean);
 }
 
+export function catalogPackageFeatureLabels(pkg, features) {
+ const profile=pkg.pricing_profile||{};
+ const hours=profile.serviceHours??pkg.included_hours;
+ const prints=profile.unlimitedPrints?'Unlimited':profile.prints;
+ return (features??pkg.website_features??[]).map(feature=>typeof feature==='string'?feature:feature.label)
+  .filter(label=>label&&(!label.includes('{hours}')||hours!=null)&&(!label.includes('{prints}')||prints!=null))
+  .map(label=>label.replaceAll('{hours}',String(hours)).replaceAll('{prints}',String(prints)));
+}
+
 export function orderedPricingPackages(rows){
  const catalogs=['STANDARD','PROFESSIONAL','ACTIVATION','CUSTOM'],experiences=[...primaryExperienceKeys,'virtual','audio'],tiers=['ESSENTIAL','SIGNATURE','LUXE','EVENT','EVENT_PLUS','EVENT_PREMIUM','ACTIVATION','CAMPAIGN','CUSTOM_PRODUCTION'];
  const rank=(values,key)=>{const index=values.indexOf(key);return index<0?999:index;};

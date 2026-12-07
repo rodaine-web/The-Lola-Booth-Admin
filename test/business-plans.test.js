@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {catalogPackageFeatureLabels} from '../shared/package-entitlements.js';
 import {businessPackageDefinitions} from '../shared/business-plans.js';
 import {calculateCatalogQuote} from '../server/src/services/catalog-pricing-engine.js';
 import {customerPricing} from '../shared/customer-pricing.js';
@@ -38,4 +39,14 @@ test('digital-only business print overrides require an audited Admin approval an
  const input={version:'qa',eventCategory:'PROFESSIONAL',customerType:'BUSINESS',selections:[{packageId:p.id,prints:0}],businessPlan:{includedPackageIds:[p.id]},override:{travelAmountCents:0,reason:'Vogue printer capability not assigned; digital delivery agreed',printApprovals:[{packageId:p.id,selectedPrints:0,unlimitedPrints:false,amountCents:0}]}};
  const q=calculateCatalogQuote(input,catalog,{admin:true,simpleAdmin:true});assert.equal(q.serviceTotalCents,129900);assert.equal(q.entitlements[0].selectedPrints,0);assert.ok(q.entitlements[0].featureLabels.some(f=>f.includes('no physical prints')));
  assert.throws(()=>calculateCatalogQuote({...input,override:{travelAmountCents:0}},catalog,{admin:true,simpleAdmin:true}),/audited business print override/);
+});
+
+test('proposal package choices show configured coverage and print allowances',()=>{
+ for(const pkg of packages){
+  const profile=pkg.pricing_profile;
+  const labels=catalogPackageFeatureLabels(pkg,profile.featureLabels.map(label=>({label})));
+  assert.ok(labels.includes(`${profile.serviceHours} hours of guest-facing operation`));
+  if(profile.experience!=='360')assert.ok(labels.some(label=>label.includes(`${profile.prints} physical prints`)));
+  assert.doesNotMatch(labels.join(' '),/\{(?:hours|prints)\}/);
+ }
 });
