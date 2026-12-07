@@ -27,6 +27,12 @@ export default function LeadDetail() {
   const [addons, setAddons] = useState([]);
   const [selectedAddons, setSelectedAddons] = useState([]);
   const [tab, setTab] = useState("Overview");
+  const [reviewTaskId, setReviewTaskId] = useState(null);
+  const reviewTask=lead?.tasks?.find(task=>task.id===reviewTaskId);
+  function openTasks(taskId) {
+    setReviewTaskId(typeof taskId==="string"?taskId:null);
+    setTab("Tasks");
+  }
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -168,8 +174,8 @@ export default function LeadDetail() {
 
       <div className="record-lead-layout">
         <aside className="record-column">
-          {lead.status==='LOST'?<DashboardCard title="Opportunity closed"><p>This lead was marked Lost. Reopen and review the opportunity before preparing a new proposal or follow-up.</p></DashboardCard>:can('read:events') && !lead.proposals?.length ? <LeadAvailability lead={lead} canReview={can('write:sales')} onUpdated={loadLead} onTasks={()=>setTab('Tasks')}/> : <NextBookingAction journey={journey} proposalHref={`/sales/proposals/new?leadId=${lead.id}`} onTasks={()=>setTab('Tasks')}/>}
-          {can('read:events') && lead.proposals?.length > 0 && <LeadAvailability lead={lead} canReview={can('write:sales')} onUpdated={loadLead} onTasks={()=>setTab('Tasks')}/>}
+          {lead.status==='LOST'?<DashboardCard title="Opportunity closed"><p>This lead was marked Lost. Reopen and review the opportunity before preparing a new proposal or follow-up.</p></DashboardCard>:can('read:events') && !lead.proposals?.length ? <LeadAvailability lead={lead} canReview={can('write:sales')} onUpdated={loadLead} onTasks={openTasks}/> : <NextBookingAction journey={journey} proposalHref={`/sales/proposals/new?leadId=${lead.id}`} onTasks={()=>setTab('Tasks')}/>}
+          {can('read:events') && lead.proposals?.length > 0 && <LeadAvailability lead={lead} canReview={can('write:sales')} onUpdated={loadLead} onTasks={openTasks}/>}
           <DashboardCard title="Lead Information" action={<button className="record-text-action" disabled={!can("write:sales")} onClick={()=>setEditing(true)}>Edit</button>}><Field label="Name" value={fullName}/><Field label="Email" value={lead.email}/><Field label="Phone" value={lead.phone}/><Field label="Booking for" value={lead.source_details?.customerType==='BUSINESS'?'Business/Corporates — quote requested':lead.source_details?.customerType==='INDIVIDUAL'?'Celebrations':null}/><Field label="Source" value={friendlySource(lead)}/><Field label="Event discount / referral code" value={lead.source_details?.eventReferralCode}/><Field label="Received" value={formatDateTime(lead.received_at || lead.created_at)}/><Field label="Assigned To" value={lead.assigned_user_name || (lead.assigned_user_id ? "Assigned · see assignment details" : "Unassigned")}/><Field label="Tags" value={lead.tags?.join(', ')}/></DashboardCard>
           <DashboardCard title="Internal Notes"><textarea value={note} onChange={e=>setNote(e.target.value)} aria-label="Internal note" placeholder="Add an internal note about this lead…"/><button onClick={addNote} disabled={!note.trim()}>Add Note</button></DashboardCard>
         </aside>
@@ -239,7 +245,7 @@ export default function LeadDetail() {
       {tab === "Communications" && <Panel title="Emails / Communications"><DataTable rows={lead.communications} columns={["type", "direction", "subject", "message_summary", "occurred_at"]} empty="No communication logged yet." /></Panel>}
       {tab === "Proposals" && <Panel title="Proposal"><DataTable rows={lead.proposals} columns={["proposal_number", "status", "notes", "total", "created_at"]} getRowHref={(row) => `/sales/proposals/${row.id}`} empty="No proposal has been created yet." /></Panel>}
       {tab === "Invoices" && <Panel title="Invoices"><DataTable rows={bookingEvent?.invoices || []} columns={["invoice_number","status","total","balance_due"]} getRowHref={row=>`/finance/invoices/${row.id}`} empty="No event invoices available. Review the linked proposal for its invoice handoff."/></Panel>}
-      {tab === "Tasks" && <Panel title="Tasks"><DataTable rows={lead.tasks} columns={["title", "due_date", "priority", "status"]} empty="No follow-up tasks yet." /></Panel>}
+      {tab === "Tasks" && <Panel title="Tasks">{reviewTask&&<section tabIndex={-1} ref={node=>node?.focus()}><h3>{reviewTask.title}</h3><p>{reviewTask.description}</p></section>}<DataTable rows={lead.tasks} columns={["title", "due_date", "priority", "status"]} empty="No follow-up tasks yet." /></Panel>}
       {tab === "Files" && <Panel title="Files"><DataTable rows={lead.files} columns={["filename", "category", "storage_provider", "created_at"]} empty="No files attached yet." /></Panel>}
         </div>
         <aside className="record-column">

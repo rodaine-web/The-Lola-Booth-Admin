@@ -4,6 +4,13 @@ import {api} from '../api/client.js';
 import {DashboardCard} from './RecordDashboard.jsx';
 import {formatDateOnly,formatTimestamp} from '../utils/display.js';
 
+const preparationMessages = {
+ PENDING: 'Proposal draft preparation is queued.',
+ PROCESSING: 'The proposal draft is being prepared.',
+ COMPLETED: 'The proposal draft is ready for review.',
+ FAILED: 'Draft preparation failed. Review the request before preparing a proposal.'
+};
+
 export default function LeadAvailability({lead,canReview,onUpdated,onTasks}) {
  const [preview,setPreview]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[pendingChecked,setPendingChecked]=useState(false),[clientVerified,setClientVerified]=useState(false);
  useEffect(()=>{setClientVerified(false);},[lead.id,lead.email,preview?.existingClient?.id]);
@@ -22,7 +29,10 @@ export default function LeadAvailability({lead,canReview,onUpdated,onTasks}) {
    <label style={{display:'flex',gap:10,alignItems:'flex-start',margin:'16px 0'}}><input type="checkbox" style={{width:20,height:20,flexShrink:0}} checked={busy?pendingChecked:preview.confirmed} disabled={busy||!canReview||(preview.existingClient&&!clientVerified)||!lead.event_date||!lead.event_start_time||!lead.event_end_time} onChange={e=>confirm(e.target.checked)}/>Availability checked and confirmed</label>
    {!lead.event_date||!lead.event_start_time||!lead.event_end_time?<p>Required: event date, start time and end time.</p>:null}
    {busy?<p role="status">Saving availability approval…</p>:preview.confirmed&&<p>Confirmed by {preview.confirmedBy || 'staff'} · {formatTimestamp(preview.confirmedAt)}</p>}
-   {preview.custom?<><strong>Next: schedule a discovery call</strong><p>A Custom package was selected. Discuss the request and prepare a tailored proposal after the call. No automatic proposal will be sent.</p><button onClick={onTasks}>View discovery-call task</button></>:preview.review?<p>{preview.review}</p>:<p>{preview.confirmed?(preview.automationEnabled?'Proposal preparation queued. You will be notified when the draft is ready. Review client questions, notes and charges before sending.':'Availability saved. Draft preparation is paused; prepare or edit the proposal manually.'):'Confirm availability to prepare a proposal draft. It will not be emailed automatically.'}</p>}
+   {preview.custom?<><strong>Next: schedule a discovery call</strong><p>A Custom package was selected. Discuss the request and prepare a tailored proposal after the call. No automatic proposal will be sent.</p><button onClick={onTasks}>View discovery-call task</button></>:preview.preparation?.status==='REVIEW_REQUIRED'?<>
+     <p><strong>Availability saved. Proposal needs manual review.</strong> {preview.preparation.reason}</p>
+     <button type="button" onClick={()=>onTasks(preview.preparation.taskId)}>View proposal review task</button>
+   </>:<p>{preview.review||(preview.confirmed?(preparationMessages[preview.preparation?.status]||'Availability saved. Prepare or edit the proposal manually.'):'Confirm availability to prepare a proposal draft. It will not be emailed automatically.')}</p>}
   </>}
  </DashboardCard>;
 }
