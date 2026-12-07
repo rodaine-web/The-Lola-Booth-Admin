@@ -1,0 +1,13 @@
+body { margin: 0; background: #f4eee5; color: #211913; font: 1rem/1.55 Arial, sans-serif; }
+main { max-width: 38rem; margin: 2rem auto; padding: clamp(1.25rem, 6vw, 3rem); background: #fffbf5; }
+.brand, h1, h2 { font-family: Georgia, serif; }
+.brand { font-size: 1.4rem; }
+h1 { font-size: clamp(2rem, 7vw, 3.1rem); line-height: 1.08; }
+a { color: #694416; }
+form { display: grid; gap: 1rem; margin-top: 1.5rem; }
+form[hidden] { display: none; }
+input[type="tel"] { padding: .7rem; font: inherit; border: 1px solid #776857; border-radius: .3rem; }
+.consent { display: flex; align-items: flex-start; gap: .65rem; }
+.consent input { margin-top: .35rem; }
+button { justify-self: start; padding: .75rem 1rem; font: inherit; color: white; background: #694416; border: 0; border-radius: .3rem; cursor: pointer; }
+button:disabled { opacity: .6; cursor: wait; }

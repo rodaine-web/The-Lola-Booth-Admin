@@ -109,6 +109,11 @@
     }
   ],
   "rewrites": [
+    {"source": "/gallery/text-updates", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates.html"},
+    {"source": "/gallery/text-updates-privacy", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates-privacy.html"},
+    {"source": "/gallery/text-updates-terms", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates-terms.html"},
+    {"source": "/gallery/text-updates.js", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates.js"},
+    {"source": "/gallery/text-updates.css", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates.css"},
     {
       "source": "/keepsakes-navigation.js",
       "has": [
