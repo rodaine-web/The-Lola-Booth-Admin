@@ -52,6 +52,16 @@ test('Dropbox ingestion persists exact mappings and survives retries without pub
   assert.equal((await one('SELECT count(*)::int n FROM gallery_media')).n,2);
   const checkpoint=await one('SELECT cursor_ciphertext,last_error_code FROM gallery_dropbox_sources WHERE album_id=$1',[album.id]);assert.equal(checkpoint.last_error_code,'DROPBOX_SYNC_FAILED');assert.ok(!JSON.stringify(checkpoint.cursor_ciphertext).includes('cursor-'));
   interrupt=null;const retried=await sync.syncDropboxGallerySource(album.id,{connect,user});assert.equal(retried.replayed,1);assert.equal(retried.imported,1);assert.equal((await one('SELECT count(*)::int n FROM gallery_media')).n,3);
+  const {keepsakesDropboxSources}=await import('../server/src/services/keepsakes-dropbox-sources.js');
+  const [branded,original]=await Promise.all(['ONE.png','TWO.png'].map(filename=>one('SELECT id FROM gallery_media WHERE album_id=$1 AND filename=$2',[album.id,filename])));
+  const captureSession=await one('INSERT INTO gallery_photo_sessions(album_id,anchor_media_id) VALUES($1,$2) RETURNING id',[album.id,branded.id]);
+  await query("INSERT INTO gallery_session_assets(session_id,album_id,media_id,kind,label,branded,paired_original_media_id) VALUES($1,$2,$3,'PROCESSED','Branded',true,$4),($1,$2,$4,'ORIGINAL','Unbranded',false,NULL)",[captureSession.id,album.id,branded.id,original.id]);
+  const selected=[{mediaId:original.id,label:'Capture 2'},{mediaId:branded.id,label:'Capture 1'}];
+  const sources=await keepsakesDropboxSources(selected);
+  assert.deepEqual(sources.map(c=>[c.label,c.branded.id,c.unbranded.id]),[['Capture 2','id:one','id:two'],['Capture 1','id:one','id:two']]);
+  const legacy=await keepsakesDropboxSources(selected,{allowPairs:false});
+  assert.equal(legacy[0].branded,null);
+  assert.equal(legacy[1].unbranded,null);
   // Concurrent imports are fenced by a source lease. Pausing while bytes arrive
   // prevents the in-flight capture from being committed or checkpoint advanced.
   entries=[entry('four','FOUR.png')];let release,started;const waiting=new Promise(resolve=>{started=resolve;});interrupt=async()=>{started();await new Promise(resolve=>{release=resolve;});};
@@ -63,7 +73,21 @@ test('Dropbox ingestion persists exact mappings and survives retries without pub
   interrupt=async()=>{await query("UPDATE events SET status='CANCELLED' WHERE id=$1",[event.id]);};await assert.rejects(sync.syncDropboxGallerySource(album.id,{connect,user}),{code:'DROPBOX_IMPORT_STOPPED'});
   await query("UPDATE events SET status='INQUIRY' WHERE id=$1",[event.id]);
   await g.updateGalleryAlbum(album.id,{retention_days:30},user);await g.transitionGalleryAlbum(album.id,'PUBLISHED',user);
-  interrupt=null;await assert.rejects(sync.syncDropboxGallerySource(album.id,{connect,user}),{code:'DROPBOX_GALLERY_PUBLISHED'});
+  interrupt=null;
+  await sync.saveDropboxGallerySource(album.id,{folderPath:'/fiesta/qa',enabled:true},user,{connect});
+  assert.equal((await one('SELECT enabled FROM gallery_dropbox_sources WHERE album_id=$1',[album.id])).enabled,false);
+  await assert.rejects(sync.saveDropboxGallerySource(album.id,{folderPath:'/fiesta/new'},user,{connect:alternate}),{code:'DROPBOX_FOLDER_CONFLICT'});
+  const verified=await one("SELECT * FROM gallery_media WHERE id=$1",[branded.id]);
+  await query("DELETE FROM gallery_dropbox_imports WHERE media_id=$1",[branded.id]);
+  await query("UPDATE gallery_media SET source_provider='MANUAL',external_capture_id=NULL,source_metadata='{}' WHERE id=$1",[branded.id]);
+  entries=[entry('one','ONE.png'),entry('unknown','UNKNOWN.png')];
+  const before=downloads;
+  const checked=await sync.syncDropboxGallerySource(album.id,{connect,user});
+  assert.equal(checked.matched,1);assert.equal(checked.unmatched,1);assert.equal(checked.imported,0);assert.equal(downloads,before);
+  assert.equal((await keepsakesDropboxSources([{mediaId:branded.id}]))[0].branded.id,'id:one');
+  assert.equal((await one('SELECT status FROM gallery_media WHERE id=$1',[branded.id])).status,verified.status);
+  assert.equal((await one('SELECT count(*)::int n FROM gallery_media')).n,3);
+  assert.equal((await one('SELECT status FROM gallery_albums WHERE id=$1',[album.id])).status,'PUBLISHED');
   Object.assign(process.env,{APP_ENV:'production',GALLERY_ENABLED:'true'});await query("UPDATE gallery_dropbox_sources SET enabled=true,next_sync_at=now()-interval '1 minute' WHERE album_id=$1",[album.id]);assert.deepEqual(await sync.processDropboxGallerySources({connect}),[]);process.env.APP_ENV='test';
   assert.equal((await one('SELECT count(*)::int n FROM communications')).n,0);assert.equal((await one('SELECT count(*)::int n FROM gallery_access_keys')).n,0);
   const oauth=await import('../server/src/services/dropbox-gallery-connection.js');

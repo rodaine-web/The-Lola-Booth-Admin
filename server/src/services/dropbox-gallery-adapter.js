@@ -65,6 +65,16 @@ export async function connectDropboxGallery({config=process.env, fetcher=fetch}=
       if(!Array.isArray(result.entries)||result.entries.length>2000||typeof result.cursor!=='string'||!result.cursor||result.cursor.length>20000||typeof result.has_more!=='boolean')throw fail('DROPBOX_RESPONSE_INVALID');
       return result;
     },
+    async temporaryLink(source) {
+      if (!/^id:[A-Za-z0-9_-]+$/.test(source.id) || !/^[A-Za-z0-9]+$/.test(source.revision)) throw fail('DROPBOX_METADATA_INVALID');
+      const result = await rpc('files/get_temporary_link', {path: `rev:${source.revision}`});
+      const m = result.metadata;
+      if (m?.id !== source.id || m.rev !== source.revision || m.content_hash !== source.hash) throw fail('DROPBOX_REVISION_CHANGED');
+      let link;
+      try { link = new URL(result.link); } catch { throw fail('DROPBOX_RESPONSE_INVALID'); }
+      if (link.protocol !== 'https:' || !link.hostname.endsWith('.dropboxusercontent.com') || link.username || link.password || link.port) throw fail('DROPBOX_RESPONSE_INVALID');
+      return link.href;
+    },
     async download(entry,folderPath) {
       const metadata=dropboxCapture(entry,folderPath);if(!metadata)throw fail('DROPBOX_METADATA_INVALID');
       const response=await request('https://content.dropboxapi.com/2/files/download',{method:'POST',headers:{Authorization:headers.Authorization,'Dropbox-API-Arg':asciiJson({path:`rev:${metadata.rev}`})}});
