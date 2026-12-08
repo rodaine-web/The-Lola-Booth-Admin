@@ -26,13 +26,14 @@ export async function keepsakesDropboxSources(assets, {allowPairs = true} = {}) 
 
  const relevantIds = [...new Set(rows.flatMap(row => [row.id, row.anchor_id, allowPairs && row.counterpart_id]).filter(Boolean))];
  const imports = relevantIds.length ? (await query(`
-   SELECT i.media_id, i.file_id, i.revision, i.content_hash, s.account_id, m.filename
+   SELECT DISTINCT ON (i.media_id) i.media_id, i.file_id, i.revision, i.content_hash, s.account_id, m.filename
    FROM gallery_dropbox_imports i JOIN gallery_dropbox_sources s ON s.album_id=i.album_id
    JOIN gallery_media m ON m.id=i.media_id AND m.album_id=i.album_id
    WHERE i.media_id=ANY($1::uuid[]) AND m.status<>'ARCHIVED'
-      AND m.source_provider='DROPBOX' AND m.external_capture_id=i.file_id
-      AND m.source_metadata->>'revision'=i.revision
-      AND m.source_metadata->>'content_hash'=i.content_hash`, [relevantIds])).rows : [];
+      AND ((m.source_provider='DROPBOX' AND m.external_capture_id=i.file_id
+      AND m.source_metadata->>'revision'=i.revision AND m.source_metadata->>'content_hash'=i.content_hash)
+      OR i.verified_media_checksum=m.checksum)
+   ORDER BY i.media_id,(i.verified_media_checksum IS NOT NULL),i.imported_at DESC,i.file_id,i.revision`, [relevantIds])).rows : [];
  const byMedia = new Map(imports.map(row => [row.media_id, {id:row.file_id, revision:row.revision, hash:row.content_hash, accountId:row.account_id, filename:row.filename}]));
  return assets.map(asset => {
    const matches = rows.filter(row => row.id === asset.mediaId);
