@@ -38,7 +38,7 @@ export async function configureCoreRetail(key,raw,user){
  for(const v of data.variants){if(key==='framed-photo'&&v.previewAssetId==='frame-metal')throw new AppError('Metal frames are coming soon; the supplier ordering configuration is not ready.',409,'KEEPSAKES_CONFIGURATION_PENDING');if(v.previewAssetId&&!PRODUCT_IMAGE_IDS[key]?.includes(v.previewAssetId))throw new AppError('Use an approved image belonging to this product.',422,'KEEPSAKES_VARIANT_IMAGE');if(core.route!=='DIGITAL_EDIT'&&!['keychain','magnet'].includes(key)&&(!v.printSpec||!v.dimensions))throw new AppError('Physical products need their confirmed dimensions and print specification.',422,'KEEPSAKES_PRINT_SPEC');}
  if(data.active&&((core.route==='IN_HOUSE'&&(!data.productionReady||data.stockUnits!=null&&data.stockUnits<1))||(core.route==='DIGITAL_EDIT'&&!data.editingReady)))throw new AppError('Confirm the editing or stock and production capacity before activation.',422,'KEEPSAKES_OPERATIONS');
  if(core.route==='WHCC'){
-  const {configureWhccPrint,prepareWhccPrintSubmission,whccVerificationAddress}=await import('./keepsakes-whcc-print.js');
+  const {checkWhccPrintCatalogue,configureWhccPrint,prepareWhccPrintSubmission,whccVerificationAddress}=await import('./keepsakes-whcc-print.js');
   for(const v of data.variants){
    const spec=v.printSpec;
    if(!spec||Math.min(spec.widthPx,spec.heightPx)!==4*spec.dpi||Math.max(spec.widthPx,spec.heightPx)!==6*spec.dpi)
@@ -49,6 +49,7 @@ export async function configureCoreRetail(key,raw,user){
   if(data.verifyWhccShipping&&data.active)
    throw new AppError('Disable ordering to generate shipping references.',422,'WHCC_MAPPING_REQUIRED');
   if(data.active||data.verifyWhccShipping){
+   if(data.verifyWhccShipping)await checkWhccPrintCatalogue(key);
    let generatedReference;
    for(const v of data.variants){
     let reference=v.attributes?.whccShippingConfiguredProductId;

@@ -22,6 +22,13 @@ async function whcc(path,body,request=fetch,idempotencyKey){
   body:body?JSON.stringify(body):undefined,
   signal:AbortSignal.timeout(12000),redirect:'error',
  });
+ if([401,403].includes(response.status)){
+  const scope=path.startsWith('/catalog/')?'catalogue':path==='/commerce/configured-products'?'configured-product creation':path==='/commerce/submissions/calculate'?'shipping quotes':'fulfillment';
+  const host=live?'live':'test';
+  const shape=response.headers.get('content-type')||'';
+  const source=shape.includes('application/problem+json')?'WHCC application':'WHCC authorization gateway';
+  throw new AppError(`${source} denied ${host} ${scope} access (${response.status}).`,502,'WHCC_ACCESS_DENIED');
+ }
  if(!response.ok)throw new AppError(`WHCC rejected the request (${response.status}).`,502,'WHCC_EDITOR_FAILED');
  return response.json();
 }
@@ -56,6 +63,12 @@ function providerId(value){
   throw new AppError('WHCC did not return a valid order reference.',502,'WHCC_REFERENCE_INVALID');
  }
  return value;
+}
+
+export async function checkWhccPrintCatalogue(productKey){
+ const product=whccPrintProducts[productKey];
+ if(!product)throw new AppError('This print has no verified WHCC mapping.',409,'WHCC_MAPPING_REQUIRED');
+ await whcc('/catalog/products/'+product.productId);
 }
 
 export async function configureWhccPrint(productKey, artworkUrl, reference, {request=fetch}={}){
