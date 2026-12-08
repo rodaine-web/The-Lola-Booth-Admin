@@ -1,4 +1,4 @@
-import {digitalEditSourceAllowed} from '../../../shared/keepsakes-photo-access.js';
+import {digitalEditSourceAllowed,manualUnbrandedEditAllowed} from '../../../shared/keepsakes-photo-access.js';
 import {eventKeepsakesLiveEnabled} from '../../../shared/keepsakes-environment.js';
 import {keepsakesPublicOrigin} from '../../../shared/keepsakes-host.js';
 import crypto from 'node:crypto';
@@ -143,7 +143,7 @@ export async function photoCollection(sessionToken){
  const {rows:eventAlbums}=eventKeepsakesLiveEnabled()
   ?await query('SELECT DISTINCT s.album_id FROM keepsakes_event_samples s JOIN gallery_albums a ON a.id=s.album_id WHERE a.keepsakes_store_live AND s.enabled AND s.album_id=ANY($1::uuid[])',[[...settings].filter(([,row])=>row.enabled).map(([id])=>id)])
   :{rows:[]};
- return {contactEmail,eventKeepsakesAlbumIds:eventAlbums.map(row=>row.album_id),findMyImage:session.scopes.every(s=>!s.direct&&!s.client),expiresAt:session.expires_at,audience:session.scopes.some(s=>s.client)?'CLIENT':'GUEST',albums,assets:assets.map(a=>({id:a.id,albumId:a.albumId,allowedProductIds:settings.get(a.albumId)?.enabled?settings.get(a.albumId).productIds:[],retailMerchandiseEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&(!a.branded||settings.get(a.albumId)?.brandedMerchandise===true),retailDigitalEligible:digitalEditSourceAllowed(a,settings.get(a.albumId)),sessionId:a.session_id||null,label:a.label||'Event photo',kind:a.kind,branded:a.branded===true,width:a.width,height:a.height,included:a.included===true,merchandiseEligible:a.merchandise_eligible===true,digitalEligible:a.digital_eligible===true,canDownload:a.canDownload===true,url:`/api/keepsakes/photos/assets/${a.id}`}))};
+ return {contactEmail,eventKeepsakesAlbumIds:eventAlbums.map(row=>row.album_id),findMyImage:session.scopes.every(s=>!s.direct&&!s.client),expiresAt:session.expires_at,audience:session.scopes.some(s=>s.client)?'CLIENT':'GUEST',albums,assets:assets.map(a=>({id:a.id,albumId:a.albumId,allowedProductIds:settings.get(a.albumId)?.enabled?settings.get(a.albumId).productIds:[],retailMerchandiseEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&(!a.branded||settings.get(a.albumId)?.brandedMerchandise===true),retailDigitalEligible:digitalEditSourceAllowed(a,settings.get(a.albumId)),manualUnbrandedEdit:manualUnbrandedEditAllowed(a,settings.get(a.albumId)),sessionId:a.session_id||null,label:a.label||'Event photo',kind:a.kind,branded:a.branded===true,width:a.width,height:a.height,included:a.included===true,merchandiseEligible:a.merchandise_eligible===true,digitalEligible:a.digital_eligible===true,canDownload:a.canDownload===true,url:`/api/keepsakes/photos/assets/${a.id}`}))};
 }
 export async function collectionPhoto(sessionToken,id){
  const {assets}=await sessionAssets(sessionToken),asset=assets.find(a=>a.id===id);if(!asset)throw unavailable();
