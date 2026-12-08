@@ -51,7 +51,7 @@ export function KeepsakesCart({products}){
  const [changingEmail,setChangingEmail]=useState(false),[contactStep,setContactStep]=useState(false),[address,setAddress]=useState(saved?.address||emptyAddress),[quote,setQuote]=useState(saved?.quote||null),[approved,setApproved]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(false),[discountCode,setDiscountCode]=useState(saved?.quote?.discountCode||'');
  const review=location.pathname==='/shop/review',signature=JSON.stringify(cart),validSummary=quote&&(!saved||saved.cartSignature===signature&&saved.email===email);
  const digitalOnly=cart.length>0&&cart.every(row=>products.find(p=>p.key===row.productKey)?.collection==='digital');
- const needsShipping=cart.some(row=>products.find(p=>p.key===row.productKey)?.route==='IN_HOUSE'&&!row.shippingAddress);
+ const needsShipping=cart.some(row=>['IN_HOUSE','WHCC'].includes(products.find(p=>p.key===row.productKey)?.route)&&!row.shippingAddress);
  const addressLabel=needsShipping?'Shipping / billing address':'Billing address for tax calculation';
  function change(rows){setCart(rows);setQuote(null);setApproved(false);}
  async function price(e,code=discountCode){e?.preventDefault();setError('');setApproved(false);setBusy(true);try{

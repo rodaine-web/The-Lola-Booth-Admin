@@ -10,7 +10,10 @@ export function eventKeepsakesLiveEnabled(config=process.env){
 export function eventKeepsakesEnabled(config=process.env){
  return config.APP_ENV==='staging'||(config.APP_ENV==='test'&&config.NODE_ENV==='test'&&config.KEEPSAKES_EVENT_TEST_ENABLED==='true')||eventKeepsakesLiveEnabled(config);
 }
-export function keepsakesProviderAllowed(provider,config=process.env){return keepsakesMode(config)==='TEST'||['IN_HOUSE','DIGITAL_EDIT'].includes(provider)||provider==='LOB'&&eventKeepsakesLiveEnabled(config);}
+export function keepsakesProviderAllowed(provider,config=process.env){
+ if(provider==='WHCC')return config.APP_ENV==='staging'?Boolean(config.WHCC_TEST_API_KEY):
+  config.APP_ENV==='production'&&config.KEEPSAKES_WHCC_PRINT_LIVE_ENABLED==='true'&&config.KEEPSAKES_WHCC_LIVE_ENABLED==='true'&&Boolean(config.WHCC_PRODUCTION_API_KEY);
+ return keepsakesMode(config)==='TEST'||['IN_HOUSE','DIGITAL_EDIT'].includes(provider)||provider==='LOB'&&eventKeepsakesLiveEnabled(config);}
 export function keepsakesEmailAllowed(email,mode,config=process.env){
  if(!keepsakesEnabled(config)||mode!==keepsakesMode(config))return false;
  if(mode==='LIVE')return config.KEEPSAKES_LIVE_EMAILS_ENABLED==='true';

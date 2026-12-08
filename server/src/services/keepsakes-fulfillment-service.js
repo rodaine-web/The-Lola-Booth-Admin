@@ -18,6 +18,7 @@ import {sendCommunication,brandedEmailHtml} from './automation-service.js';
 import {withKeepsakesOrderLock} from './keepsakes-order-lock.js';
 import {STANDARD_POSTCARD_TEMPLATE,STANDARD_POSTCARD_SHA256} from '../../../shared/postcard-template.js';
 import {standardPostcardBack} from './keepsakes-postcard-template.js';
+import {configureWhccPrint,prepareWhccPrintSubmission,submitWhccPrint,whccPrintAddress} from './keepsakes-whcc-print.js';
 
 const fail=(message,code='KEEPSAKES_FULFILLMENT_REVIEW')=>new AppError(message,409,code);
 const secret=()=>process.env.INTEGRATION_SECRET_KEY;
@@ -45,10 +46,37 @@ async function savedArtwork(f,item){
  await query('UPDATE keepsakes_fulfillments SET artwork=$2,updated_at=now() WHERE id=$1',[f.id,JSON.stringify(artwork)]);return artwork;
 }
 function supplierUrl(f,art,index=0){
- const origin=process.env.KEEPSAKES_ARTWORK_ORIGIN||process.env.PUBLIC_BASE_URL;
- if(!origin?.startsWith('https://'))throw fail('A public HTTPS staging artwork endpoint is required.');
- const url=new URL(origin);if(!/^(stagingapi\.thelolabooth\.com|[a-z0-9-]+\.up\.railway\.app)$/.test(url.hostname))throw fail('Use the staging API artwork origin.');
+ const origin=f.provider==='WHCC'&&keepsakesMode()==='LIVE'?'https://api.thelolabooth.com':
+  process.env.KEEPSAKES_ARTWORK_ORIGIN||process.env.PUBLIC_BASE_URL;
+ if(!origin?.startsWith('https://'))throw fail('A public HTTPS artwork endpoint is required.');
+ const url=new URL(origin);
+ const allowed=keepsakesMode()==='LIVE'?url.hostname==='api.thelolabooth.com':/^(stagingapi\.thelolabooth\.com|[a-z0-9-]+\.up\.railway\.app)$/.test(url.hostname);
+ if(!allowed||url.username||url.password||url.port)throw fail('Use the API artwork origin for this environment.');
  return `${url.origin}/api/keepsakes/artwork/${keepsakesArtworkToken(f.id,index,art.checksum)}`;
+}
+async function fulfillWhccPrint(f,order,item,contact){
+ if(f.provider_order_id)return reconcileWhccPrint(f);
+ if(f.whcc_dispatch_started_at)throw fail('Reconcile the original WHCC submission before another dispatch.','WHCC_DISPATCH_UNKNOWN');
+ if(!item.eventDesign||!f.artwork?.[0]||remainingItemUnits(item)!==item.units||
+  !Number.isSafeInteger(item.shippingCents)||item.shippingCents<0)throw fail('Review the approved print, quantity and shipping quote before dispatch.');
+ const reference=`lola-whcc-print-${order.mode.toLowerCase()}-${f.id}`;
+ let configuredId=f.whcc_configured_product_id;
+ if(!configuredId){
+  configuredId=await configureWhccPrint(item.product.key,supplierUrl(f,f.artwork[0]),reference);
+  await query('UPDATE keepsakes_fulfillments SET whcc_configured_product_id=$2 WHERE id=$1',[f.id,configuredId]);
+ }
+ const address=whccPrintAddress(item.shippingAddress||contact.shippingAddress);
+ const {payload,shippingCents}=await prepareWhccPrintSubmission(configuredId,item.units,address,{productKey:item.product.key});
+ if(shippingCents>item.shippingCents)throw fail('WHCC shipping increased after checkout. Review before fulfillment.');
+ await query('UPDATE keepsakes_fulfillments SET whcc_dispatch_started_at=now() WHERE id=$1',[f.id]);
+ const id=await submitWhccPrint(payload,reference);
+ await query("UPDATE keepsakes_fulfillments SET provider_order_id=$2,shipping_cost_cents=$3,status='SUBMITTED',submitted_at=now(),lease_until=NULL,next_attempt_at=now()+interval '15 minutes',updated_at=now() WHERE id=$1",[f.id,id,shippingCents]);
+}
+async function reconcileWhccPrint(f){
+ const {readWhccPrintSubmission}=await import('./keepsakes-whcc-print.js');
+ const {status,tracking}=await readWhccPrintSubmission(f.provider_order_id);
+ await query("UPDATE keepsakes_fulfillments SET status=$2,tracking=$3,lease_until=NULL,next_attempt_at=now()+interval '15 minutes',updated_at=now() WHERE id=$1",
+  [f.id,status,JSON.stringify(tracking)]);
 }
 export function prodigiDraftMayRetry(current,error,attempts){
  return current?.status==='draft'&&Array.isArray(current.issues)&&current.issues.length===0
@@ -142,7 +170,7 @@ export async function processKeepsakesQueue({limit=5}={}){
  for(let n=0;n<Math.min(limit,10);n++){
   const f=await transaction(async()=>{
    const row=(await query(`SELECT f.* FROM keepsakes_fulfillments f JOIN keepsakes_orders o ON o.id=f.order_id
-   WHERE o.mode='${keepsakesMode()}' AND f.status IN('QUEUED','AWAITING_ARTWORK_PREPARATION','RETRY','SUBMITTED','SHIPPED') AND (f.provider IN('PRODIGI','LOB') OR f.status IN('QUEUED','RETRY')) AND f.next_attempt_at<=now() AND o.paid_at IS NOT NULL AND (o.refunded_cents=0 OR (o.item_refunds_managed AND o.refunded_cents<o.total_cents)) AND o.status NOT IN('CANCELLED','REFUNDED','REFUND_PENDING')
+   WHERE o.mode='${keepsakesMode()}' AND f.status IN('QUEUED','AWAITING_ARTWORK_PREPARATION','RETRY','SUBMITTED','SHIPPED') AND (f.provider IN('PRODIGI','LOB','WHCC') OR f.status IN('QUEUED','RETRY')) AND f.next_attempt_at<=now() AND o.paid_at IS NOT NULL AND (o.refunded_cents=0 OR (o.item_refunds_managed AND o.refunded_cents<o.total_cents)) AND o.status NOT IN('CANCELLED','REFUNDED','REFUND_PENDING')
    ORDER BY f.next_attempt_at FOR UPDATE OF f SKIP LOCKED LIMIT 1`)).rows[0];
    if(!row)return null;
    return (await query("UPDATE keepsakes_fulfillments SET status='PROCESSING',attempts=attempts+1,lease_until=now()+interval '5 minutes',updated_at=now() WHERE id=$1 RETURNING *",[row.id])).rows[0];
@@ -158,6 +186,7 @@ export async function processKeepsakesQueue({limit=5}={}){
    if(f.provider==='DIGITAL')await transaction(()=>fulfillDigital(f,order,item));
    else if(f.provider==='PRODIGI')await fulfillProdigi(f,order,item,contact);
    else if(f.provider==='LOB')await fulfillLob(f,order,item);
+   else if(f.provider==='WHCC')await fulfillWhccPrint(f,order,item,contact);
    else if(f.provider==='DIGITAL_EDIT')await query("UPDATE keepsakes_fulfillments SET status='EDITING',lease_until=NULL,updated_at=now() WHERE id=$1",[f.id]);
    else if(f.provider==='IN_HOUSE'){await savedArtwork(f,item);await query("UPDATE keepsakes_fulfillments SET status='AWAITING_PRODUCTION',lease_until=NULL,updated_at=now() WHERE id=$1",[f.id]);}
    else throw fail('Unknown fulfillment provider.');
