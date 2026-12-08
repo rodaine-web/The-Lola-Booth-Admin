@@ -91,7 +91,7 @@ export async function reviewGalleryMarketingConsent(albumId, input, user) {
     counts.recorded=saved.rowCount;
     await writeAudit({req:{user},action:'gallery_sms_marketing_consent_reviewed',entity:'gallery_notification',entityId:albumId,
       after:{...counts,sourceName:input.sourceName,sourceDigest:input.digest}});
-    const path = 'https://gallery.thelolabooth.com/gallery/p/';
+    const path = 'https://gallery.thelolabooth.com/p/';
     return {...counts, queued:0,
       sample:input.template.replace('{{secure_photo_link}}',path+'[private link token]'),
       segments:smsSegments(input.template.replace('{{secure_photo_link}}',path+'A'.repeat(43))).segments};
