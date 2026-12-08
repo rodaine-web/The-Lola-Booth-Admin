@@ -12,6 +12,31 @@ import {keepsakesOrderStage,orderLane,orderHasGlobalHold} from '../../shared/kee
 const base='/keepsakes-admin',money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format((n||0)/100);
 const human=s=>String(s||'Pending').toLowerCase().replaceAll('_',' ');
 const steps=['Confirm order','Fulfill items','Ship order','Delivery'];
+function DropboxCaptureLink({orderId,itemIndex,captureIndex,role,filename,label}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ if(!filename)return <span>{label} · Match needed</span>;
+ return <><a href="#dropbox-capture" title={filename} aria-disabled={busy} onClick={async event=>{
+  event.preventDefault();
+  if(busy)return;
+  const tab=window.open('about:blank','_blank');
+  if(tab)tab.opener=null;
+  setBusy(true);setError('');
+  try {
+   const {url}=await api.post(`${base}/orders/${orderId}/dropbox-source`,{itemIndex,captureIndex,role});
+   if(tab)tab.location.replace(url);else window.location.assign(url);
+  }catch {tab?.close();setError('Dropbox source unavailable. Check the connection or file revision.');}
+  finally {setBusy(false);}
+ }}>{busy?'Opening Dropbox…':label}</a>{error&&<small role="alert">{error}</small>}</>;
+}
+function DropboxCaptureSources({orderId,itemIndex,captures}){
+ if(!captures?.length)return null;
+ return <ul aria-label="Selected capture sources">{captures.map((capture,captureIndex)=><li key={captureIndex}>
+  <small>{capture.label}</small>
+  <DropboxCaptureLink orderId={orderId} itemIndex={itemIndex} captureIndex={captureIndex} role="branded" filename={capture.branded} label={capture.brandedIsStrip?'Branded strip in Dropbox':'This Branded Image'}/>
+  {' · '}
+  <DropboxCaptureLink orderId={orderId} itemIndex={itemIndex} captureIndex={captureIndex} role="unbranded" filename={capture.unbranded} label="This Unbranded Image"/>
+ </li>)}</ul>;
+}
 function Address({value}){return value?<address>{value.name}<br/>{value.address1} {value.address2}<br/>{value.city}, {value.state} {value.zip}<br/>{value.country}</address>:<p>Delivery details are recorded per item.</p>;}
 function Artwork({job}){
  const [url,setUrl]=useState(''),[error,setError]=useState('');
@@ -123,6 +148,6 @@ export default function KeepsakesOrderWorkflow({id,canFulfill,canManage,initialL
    </section>}
    <details className="kw-history"><summary>Order history &amp; customer emails</summary><h3>Customer emails</h3>{data.notificationPolicy?.emailAllowed===false&&<p>{data.notificationPolicy?.testOnly?'This email is outside the staging test allowlist. Emails are limited to approved test inboxes.':'Order emails are paused. Review the production email configuration.'}</p>}{data.emails?.map(email=><p key={email.id}><Mail size={14}/> {email.subject} · {human(email.status)}{email.failure_code?` · ${email.failure_code}`:''}</p>)}<h3>Order history</h3><ol>{data.events?.map(event=><li key={event.id}><strong>{human(event.action)}</strong><p>{event.details?.message}</p><small>{new Date(event.created_at).toLocaleString()}</small></li>)}</ol></details>
    <KeepsakesOrderAdjustments data={data} writable={canManage} onChange={()=>{load();onChange();}}/>
-  </div><aside className="kw-summary"><section><h2>Order summary</h2>{data.order.snapshot?.items?.map((item,index)=><div className="kw-summary-item" key={index}><span>{item.product.title}<small>Ordered {item.units}{item.cancelledUnits?` · Cancelled ${item.cancelledUnits} · Remaining ${remainingItemUnits(item)}`:''}</small></span><strong>{money(item.product.retailCents*item.units)}</strong></div>)}<dl><div><dt>Products</dt><dd>{money(data.order.subtotal_cents)}</dd></div>{data.order.snapshot?.discount&&<div><dt>Discount · {data.order.snapshot.discount.code}</dt><dd>−{money(data.order.snapshot.discount.cents)}</dd></div>}<div><dt>Shipping</dt><dd>{money(data.order.shipping_cents)}</dd></div><div><dt>Tax</dt><dd>{money(data.order.tax_cents)}</dd></div><div className="kw-total"><dt>Total originally paid</dt><dd>{money(data.order.total_cents)}</dd></div>{data.order.refunded_cents>0&&<div><dt>Refunded</dt><dd>{money(data.order.refunded_cents)}</dd></div>}</dl></section><section><h2>Customer &amp; delivery</h2><p>{data.contact?.email}</p><Address value={data.contact?.shippingAddress||inHouse[0]?.item.shippingAddress}/></section></aside></div>}
+  </div><aside className="kw-summary"><section><h2>Order summary</h2>{data.order.snapshot?.items?.map((item,index)=><div className="kw-summary-item" key={index}><span>{item.product.title}<small>Ordered {item.units}{item.cancelledUnits?` · Cancelled ${item.cancelledUnits} · Remaining ${remainingItemUnits(item)}`:''}</small><DropboxCaptureSources orderId={id} itemIndex={index} captures={data.captureSources?.[index]}/></span><strong>{money(item.product.retailCents*item.units)}</strong></div>)}<dl><div><dt>Products</dt><dd>{money(data.order.subtotal_cents)}</dd></div>{data.order.snapshot?.discount&&<div><dt>Discount · {data.order.snapshot.discount.code}</dt><dd>−{money(data.order.snapshot.discount.cents)}</dd></div>}<div><dt>Shipping</dt><dd>{money(data.order.shipping_cents)}</dd></div><div><dt>Tax</dt><dd>{money(data.order.tax_cents)}</dd></div><div className="kw-total"><dt>Total originally paid</dt><dd>{money(data.order.total_cents)}</dd></div>{data.order.refunded_cents>0&&<div><dt>Refunded</dt><dd>{money(data.order.refunded_cents)}</dd></div>}</dl></section><section><h2>Customer &amp; delivery</h2><p>{data.contact?.email}</p><Address value={data.contact?.shippingAddress||inHouse[0]?.item.shippingAddress}/></section></aside></div>}
  </section>;
 }

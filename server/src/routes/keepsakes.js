@@ -299,6 +299,10 @@ keepsakesAdminRouter.post(eventProductionPath+'/release',layoutWrite,wrap(r=>eve
 keepsakesAdminRouter.post('/orders/:id/progress',requirePermission('write:operations'),wrap(r=>production.progressOrderProduction(id.parse(r.params.id),r.body,r.user)));
 keepsakesAdminRouter.post('/orders/:id/items/:jobId/retry',requirePermission('write:operations'),wrap(r=>admin.retryKeepsakesItem(id.parse(r.params.id),id.parse(r.params.jobId),r.user)));
 keepsakesAdminRouter.get('/fulfillments/:id/artwork/:index',asyncHandler(async(req,res)=>res.type('image/png').attachment('Lola-print-artwork.png').send(await production.fulfillmentArtwork(id.parse(req.params.id),z.coerce.number().int().min(0).max(30).parse(req.params.index),req.user))));
+keepsakesAdminRouter.post('/orders/:id/dropbox-source',wrap(r=>{
+ const input=z.object({itemIndex:z.number().int().min(0),captureIndex:z.number().int().min(0),role:z.enum(['branded','unbranded'])}).parse(r.body);
+ return admin.keepsakesAdminDropboxLink(id.parse(r.params.id),input.itemIndex,input.captureIndex,input.role,r.user);
+}));
 keepsakesAdminRouter.get('/orders/:id',wrap(r=>admin.keepsakesAdminOrder(id.parse(r.params.id),r.user)));
 keepsakesAdminRouter.get('/integrations/prodigi',wrap(()=>keepsakesProdigiIntegration()));
 keepsakesAdminRouter.use(requirePermission('write:integrations'));
