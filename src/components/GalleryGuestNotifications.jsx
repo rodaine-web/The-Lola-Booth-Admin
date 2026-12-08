@@ -24,6 +24,7 @@ export default function GalleryGuestNotifications({
     [providerStatus, setProviderStatus] = useState(null),
     [contacts, setContacts] = useState(null),
     [notice, setNotice] = useState("");
+  const [marketingReview, setMarketingReview] = useState(null);
   const dialog = useRef(null),
     cancelButton = useRef(null);
   const base = `/gallery-admin/albums/${albumId}`;
@@ -103,6 +104,22 @@ export default function GalleryGuestNotifications({
       );
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reviewMarketingConsent(e) {
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    setMarketingReview(null);
+    try {
+      setMarketingReview(await api.post(base + '/notifications/marketing-consent-review', {
+        sourceName: fields.get('sourceName'), digest: fields.get('digest'), template: fields.get('template'),
+      }));
+    } catch (failure) {
+      setError(failure.message);
     } finally {
       setBusy(false);
     }
@@ -384,6 +401,25 @@ export default function GalleryGuestNotifications({
       )}
       {contacts && (
         <section>
+          {canApprove && <details>
+            <summary>Review marketing consent import</summary>
+            <p>Enter the source filename and SHA-256 fingerprint of all consented SMS phone and photo filename pairs. The review records consent, checks personal links and recorded STOP exclusions, and queues no messages.</p>
+            <form onSubmit={reviewMarketingConsent}>
+              <label>Consent source filename<input name="sourceName" required maxLength={180}/></label>
+              <label>Consent sheet fingerprint<input name="digest" required pattern="[a-f0-9]{64}"/></label>
+              <label>SMS draft with secure photo link<textarea name="template" required maxLength={800}/></label>
+              <button disabled={busy}>Record consent and check eligibility</button>
+            </form>
+            {marketingReview && <section aria-label="Marketing consent results">
+              <dl>{[
+                ['Sheet contacts', marketingReview.sheetContacts], ['Consent recorded', marketingReview.recorded],
+                ['STOP or CRM opt-out exclusions', marketingReview.stopExcluded],
+                ['Private links verified', marketingReview.privateLinksVerified], ['Private links unverified', marketingReview.linksUnverified],
+                ['Eligible using recorded opt-outs', marketingReview.eligible], ['Queued', marketingReview.queued],
+              ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+              <p>Sample ({marketingReview.segments} SMS segments): {marketingReview.sample}</p>
+            </section>}
+          </details>}
           <h3>Transactional photo-delivery authorization</h3>
           <p>
             Record explicit guest authorization or another reviewed basis.

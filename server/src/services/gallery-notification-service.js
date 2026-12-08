@@ -165,7 +165,7 @@ async function contacts(albumId) {
     ).rows[0].n,
   };
 }
-async function existingSmsOptOut(phone) {
+export async function existingSmsOptOut(phone) {
   const digits = phone.replace(/\D/g, "").slice(-10);
   return (
     (
