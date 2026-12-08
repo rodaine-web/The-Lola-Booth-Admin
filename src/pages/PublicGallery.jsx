@@ -30,10 +30,11 @@ async function request(path, options) {
     );
   return data;
 }
-export default function PublicGallery() {return <PublicSiteLayout><PublicGalleryContent/></PublicSiteLayout>;}
-function PublicGalleryContent() {
-  const { type, token } = useParams(),
-    navigate = useNavigate();
+export default function PublicGallery({accessType} = {}) {return <PublicSiteLayout><PublicGalleryContent accessType={accessType}/></PublicSiteLayout>;}
+function PublicGalleryContent({accessType}) {
+  const { type: routeType, token } = useParams();
+  const type = accessType ?? routeType;
+  const navigate = useNavigate();
   const [data, setData] = useState(null),
     [code, setCode] = useState(""),
     [error, setError] = useState(""),

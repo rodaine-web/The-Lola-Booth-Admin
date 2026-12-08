@@ -635,12 +635,6 @@
   "buildCommand": "npm run build && node scripts/build-shop-discovery.js && mv dist/index.html dist/admin.html",
   "redirects": [
     {
-      "source": "/p/:token([A-Za-z0-9_-]{43})",
-      "has": [{ "type": "host", "value": "gallery\\.thelolabooth\\.com" }],
-      "destination": "/gallery/p/:token",
-      "permanent": false
-    },
-    {
       "source": "/",
       "has": [
         {
