@@ -25,6 +25,8 @@ export default function GalleryGuestNotifications({
     [contacts, setContacts] = useState(null),
     [notice, setNotice] = useState("");
   const [marketingReview, setMarketingReview] = useState(null);
+  const [campaign, setCampaign] = useState(null);
+  const [campaignLoaded, setCampaignLoaded] = useState(false);
   const dialog = useRef(null),
     cancelButton = useRef(null);
   const base = `/gallery-admin/albums/${albumId}`;
@@ -34,6 +36,41 @@ export default function GalleryGuestNotifications({
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, [albumId]);
+  useEffect(() => {
+    let active = true;
+    setCampaign(null);
+    setCampaignLoaded(false);
+    if (canApprove) api.get(base + '/notifications/marketing-campaign').then(result => {
+      if (active) { setCampaign(result); setCampaignLoaded(true); }
+    }).catch(failure => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [base, canApprove]);
+  async function holdMarketing(e) {
+    e.preventDefault();
+    const template = new FormData(e.currentTarget).get('heldTemplate');
+    setBusy(true);
+    setError('');
+    try {
+      setCampaign(await api.post(base + '/notifications/marketing-campaign', {template}));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function releaseMarketing() {
+    if (window.prompt('Release the held SMS campaign for delivery now? Type RELEASE to confirm.') !== 'RELEASE') return;
+    setBusy(true);
+    setError('');
+    try {
+      setCampaign(await api.post(base + '/notifications/marketing-campaign/' + campaign.id + '/release', {confirm:'RELEASE'}));
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function openReview() {
     setBusy(true);
     setError("");
@@ -399,6 +436,19 @@ export default function GalleryGuestNotifications({
           {!deliveries.length && <p>No notifications have been queued.</p>}
         </div>
       )}
+      {canApprove && campaignLoaded && <section aria-label="Marketing SMS campaign">
+        <h3>Marketing SMS campaign</h3>
+        {campaign?.state === 'HELD' ? <>
+          <p role="status">Held for manual release · {campaign.recipients} recipients · 0 sent</p>
+          <button type="button" disabled={busy} onClick={releaseMarketing}>Release SMS campaign</button>
+        </> : campaign?.state === 'RELEASED' ?
+          <p role="status">Released for delivery · {campaign.releasedCount} recipients</p> :
+          <form onSubmit={holdMarketing}>
+            <p>Use the recorded marketing consent. Lola checks matching photo links and STOP exclusions before holding the batch.</p>
+            <label>Marketing SMS draft<textarea name="heldTemplate" required maxLength={800}/></label>
+            <button disabled={busy}>Hold SMS campaign</button>
+          </form>}
+      </section>}
       {contacts && (
         <section>
           {canApprove && <details>
