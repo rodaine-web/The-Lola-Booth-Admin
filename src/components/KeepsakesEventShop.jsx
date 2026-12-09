@@ -1,4 +1,4 @@
-import {useNavigate} from 'react-router-dom';
+import {useLocation,useNavigate} from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx';
 import KeepsakesSamplePostcard from './KeepsakesSamplePostcard.jsx';
@@ -69,6 +69,9 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
 export default function KeepsakesEventShop({ products, children, enabled = true, testMode = true }) {
   const { collection, retail, retailImage, selected, cart:paymentCart, setCart:setPaymentCart } = useKeepsakesPhotos();
   const navigate=useNavigate();
+  const location=useLocation();
+  const requestedKeepsake=new URLSearchParams(location.search).get('keepsake');
+  const openedKeepsake=useRef(null);
   const [catalogue, setCatalogue] = useState(null);
   const [chosen, setChosen] = useState(null);
   const [sourceChoice,setSourceChoice] = useState(null);
@@ -134,6 +137,14 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
     setCheckout(false);
     setEditingBack(false);
   }
+  useEffect(() => {
+    if (!requestedKeepsake || openedKeepsake.current === location.key) return;
+    const matches = options.filter(item => item.count > 0 && item.products.includes(requestedKeepsake));
+    if (!available.some(item => item.key === requestedKeepsake) || !matches.length) return;
+    const best = matches.sort((a,b) => b.count-a.count)[0];
+    openedKeepsake.current = location.key;
+    start(requestedKeepsake,best);
+  },[requestedKeepsake,location.key,options,available]);
   function add(postcard) {
     if (!option || !product || !option.count || selections.length !== option.count || (product.key==='postcard'&&!postcard)) return;
     const item = { product, option, photos: selections, postcard, id: crypto.randomUUID(), collection };
