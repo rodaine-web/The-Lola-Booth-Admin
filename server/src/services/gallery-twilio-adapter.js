@@ -75,10 +75,25 @@ export async function inspectGalleryMarketingSender(config = process.env, client
   }
   try {
     const service = clientFactory(config).messaging.v1.services(config.TWILIO_MESSAGING_SERVICE_SID);
-    const [campaign, numbers] = await Promise.all([
+    const checks = await Promise.allSettled([
+      service.fetch(),
       service.usAppToPerson("QE2c6890da8086d771620e9b13fadeba0b").fetch(),
       service.phoneNumbers.list({limit:100}),
     ]);
+    const labels = ["Messaging Service","A2P registration","sender pool"];
+    const issues = checks.flatMap((check,index) => {
+      if (check.status === "fulfilled") return [];
+      const status = Number(check.reason?.status);
+      const code = Number(check.reason?.code);
+      const details = [];
+      if (Number.isInteger(status) && status >= 400 && status <= 599) details.push(`HTTP ${status}`);
+      if (Number.isInteger(code) && code >= 10000 && code <= 99999) details.push(`Twilio ${code}`);
+      return [labels[index] + (details.length ? ` (${details.join(", ")})` : "")];
+    });
+    if (issues.length) {
+      throw new AppError(`Twilio verification failed for: ${issues.join("; ")}.`,409,"TWILIO_REGISTRATION_UNVERIFIED");
+    }
+    const [, {value:campaign}, {value:numbers}] = checks;
     return {
       registration: String(campaign.campaignStatus || "UNKNOWN"),
       useCase: campaign.usAppToPersonUsecase || null,
@@ -87,6 +102,7 @@ export async function inspectGalleryMarketingSender(config = process.env, client
         Array.isArray(number.capabilities) && number.capabilities.some(value => value.toUpperCase() === "SMS")).length,
     };
   } catch (error) {
+    if (error instanceof AppError) throw error;
     const status = Number(error.status);
     const detail = Number.isInteger(status) && status >= 400 && status <= 599 ? ` (HTTP ${status})` : "";
     throw new AppError(`Unable to verify the configured Twilio Messaging Service${detail}.`,409,"TWILIO_REGISTRATION_UNVERIFIED");
