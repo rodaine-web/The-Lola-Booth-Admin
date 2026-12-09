@@ -74,7 +74,8 @@ export async function inspectGalleryMarketingSender(config = process.env, client
     throw new AppError("Configure the Twilio Messaging Service.",409,"TWILIO_NOT_CONFIGURED");
   }
   try {
-    const service = clientFactory(config).messaging.v1.services(config.TWILIO_MESSAGING_SERVICE_SID);
+    const client = clientFactory(config);
+    const service = client.messaging.v1.services(config.TWILIO_MESSAGING_SERVICE_SID);
     const checks = await Promise.allSettled([
       service.fetch(),
       service.usAppToPerson("QE2c6890da8086d771620e9b13fadeba0b").fetch(),
@@ -91,7 +92,30 @@ export async function inspectGalleryMarketingSender(config = process.env, client
       return [labels[index] + (details.length ? ` (${details.join(", ")})` : "")];
     });
     if (issues.length) {
-      throw new AppError(`Twilio verification failed for: ${issues.join("; ")}.`,409,"TWILIO_REGISTRATION_UNVERIFIED");
+      const comparisons = await Promise.allSettled([
+        client.api.v2010.accounts(config.TWILIO_ACCOUNT_SID).messages.list({limit:1}),
+        ...(config.TWILIO_AUTH_TOKEN ? [twilio(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN, {
+          autoRetry:false,maxRetries:0,timeout:8000,
+        }).messaging.v1.services(config.TWILIO_MESSAGING_SERVICE_SID).fetch()] : []),
+      ]);
+      const labelProbe = (label, result) => {
+        if (!result) return label + " unavailable";
+        if (result.status === "fulfilled") return label + " succeeded";
+        const status = Number(result.reason?.status);
+        const code = Number(result.reason?.code);
+        const detail = [];
+        if (Number.isInteger(status) && status >= 400 && status <= 599) detail.push("HTTP " + status);
+        if (Number.isInteger(code) && code >= 10000 && code <= 99999) detail.push("Twilio " + code);
+        return label + " failed" + (detail.length ? " (" + detail.join(", ") + ")" : "");
+      };
+      const summary = [
+        labelProbe("Core Messaging API key check",comparisons[0]),
+        labelProbe("Messaging Service account-token check",comparisons[1]),
+      ];
+      const credentialFields = ["TWILIO_ACCOUNT_SID","TWILIO_API_KEY_SID","TWILIO_API_KEY_SECRET","TWILIO_MESSAGING_SERVICE_SID","TWILIO_AUTH_TOKEN"];
+      const padded = credentialFields.filter(field => typeof config[field] === "string" && config[field] !== config[field].trim());
+      if (padded.length) summary.push("Surrounding whitespace: " + padded.join(", "));
+      throw new AppError(`Twilio verification failed for: ${issues.join("; ")}. ${summary.join("; ")}.`,409,"TWILIO_REGISTRATION_UNVERIFIED");
     }
     const [, {value:campaign}, {value:numbers}] = checks;
     return {
