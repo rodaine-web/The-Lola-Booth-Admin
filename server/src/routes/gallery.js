@@ -216,6 +216,9 @@ galleryAdminRouter.post(marketingCampaignPath,write,marketingCampaignPermission,
   .refine(value=>value.split('{{secure_photo_link}}').length===2 && /\bSTOP\b/.test(value) && /\bHELP\b/.test(value))}).strict().parse(req.body);
  res.set('Cache-Control','no-store').json(await holdMarketingCampaign(id.parse(req.params.id),template,req.user));
 }));
+galleryAdminRouter.get(marketingCampaignPath+'/readiness',write,marketingCampaignPermission,asyncHandler(async(req,res)=>{
+ res.set('Cache-Control','no-store').json(await guestNotifications.galleryMarketingReleaseReadiness(id.parse(req.params.id)));
+}));
 galleryAdminRouter.post(marketingCampaignPath+'/:campaignId/release',write,marketingCampaignPermission,asyncHandler(async(req,res)=>{
  z.object({confirm:z.literal('RELEASE')}).strict().parse(req.body);
  res.set('Cache-Control','no-store').json(await guestNotifications.releaseGalleryMarketingSms(
