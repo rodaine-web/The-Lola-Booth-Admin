@@ -71,21 +71,32 @@ export async function checkWhccPrintCatalogue(productKey){
  await whcc('/catalog/products/'+product.productId);
 }
 
-export async function configureWhccPrint(productKey, artworkUrl, reference, {request=fetch}={}){
+async function buildWhccPrint(productKey, artworkUrl, reference, request){
  const product=Object.hasOwn(whccPrintProducts,productKey)&&whccPrintProducts[productKey];
  if(!product)throw new AppError('This print has no verified WHCC mapping.',409,'WHCC_MAPPING_REQUIRED');
  const result=await whcc('/commerce/configured-products',{
   configuredProducts:[{...product,images:[{url:artworkUrl}]}],
  },request,reference+'-configure');
- return providerId(result.items?.[0]?.configuredProductId);
+ return result.items?.[0];
+}
+
+export async function configureWhccPrint(productKey, artworkUrl, reference, {request=fetch}={}){
+ const item=await buildWhccPrint(productKey,artworkUrl,reference,request);
+ return providerId(item?.configuredProductId);
 }
 
 export async function prepareWhccPrintSubmission(configuredId, quantity, address, {request=fetch,productKey}={}){
  const payload=printPayload(providerId(configuredId),quantity,address);
  const quote=await whcc('/commerce/submissions/calculate',payload,request);
- if(productKey&&quote.items?.[0]?.productId!==whccPrintProducts[productKey]?.productId)
-  throw new AppError('The WHCC shipping reference belongs to a different product.',409,'WHCC_QUOTE_PRODUCT_MISMATCH');
  const shippingCents=validateWhccPrintQuote(quote,configuredId,quantity);
+ if(productKey){
+  // Resolve the underlying WHCC product ID using the same trusted sample build as catalogue setup.
+  const sample=await buildWhccPrint(productKey,
+   'https://raw.githubusercontent.com/rodaine-web/The-Lola-Booth-Admin/24d5d3d263f9276018c4b5d51f3a8b218a3e95b1/public/brand/LOLA_Favicon_512.png',
+   'lola-shipping-reference-'+productKey,request);
+  if(quote.items[0].productId!==providerId(sample?.productId))
+   throw new AppError('The WHCC shipping reference belongs to a different product.',409,'WHCC_QUOTE_PRODUCT_MISMATCH');
+ }
  return {payload,shippingCents};
 }
 
