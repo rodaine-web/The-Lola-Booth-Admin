@@ -231,13 +231,19 @@ function PublicGalleryContent({accessType}) {
   const selectedAsset = keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === selected?.id);
   const keepsakesProducts = (keepsakesView?.products || []).filter(product => product.available === true && product.verified !== false && canPreviewKeepsake(product)
     && selectedAsset && (product.provider === 'DIGITAL' ? selectedAsset.digitalEligible && !selectedAsset.included : selectedAsset.merchandiseEligible));
-  async function openCoreShop() {
+  const shortPhoto = type === "p" && data.media.length === 1 ? data.media[0] : null;
+  const shopAssetFor = photo => photo && photo.mediaType !== 'VIDEO'
+    ? keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === photo.id)
+    : null;
+  const shortPhotoAsset = shopAssetFor(shortPhoto);
+  async function openCoreShop(photo, asset) {
+    const assetId = asset?.id;
     setOpeningShop(true);
     setPhotoNotice('');
     try {
       const access = await photoRequest('link', {type, token});
       const collection = await photoRequest('collection', null, access.token);
-      const chosen = collection.assets.find(asset => asset.id === selectedAsset?.id || asset.id === selected?.id);
+      const chosen = collection.assets.find(asset => asset.id === assetId || asset.id === photo?.id);
       if (!chosen) throw Error('This photo is unavailable for keepsakes.');
       const transfer = await photoRequest('handoff', {target: 'SHOP', selected: [chosen.id]}, access.token);
       const {shop} = lolaOrigins(import.meta.env.VITE_APP_ENV);
@@ -298,6 +304,12 @@ function PublicGalleryContent({accessType}) {
       </section>
       <div className="gallery-toolbar">
         <span>{data.media.length} moments</span>
+        {keepsakesView?.eventShopLive && shortPhotoAsset && (
+          <button className="secondary-action" type="button" disabled={openingShop}
+            onClick={() => openCoreShop(shortPhoto, shortPhotoAsset)}>
+            <ShoppingCart size={16}/> {openingShop ? 'Opening shop…' : 'Shop gifts & postcards'}
+          </button>
+        )}
         {data.allowZip && (
           <a className="secondary-action" href={`${API}/gallery${access}/zip`}>
             <Download size={16} />
@@ -311,6 +323,7 @@ function PublicGalleryContent({accessType}) {
           {error}
         </p>
       )}
+      {type === "p" && !selected && photoNotice && <p role="status" className="kg-photo-notice">{photoNotice}</p>}
       <section className="customer-photo-grid" aria-label="Photos">
         {data.media.map((photo, index) => (!fullAlbum||!favoritesOnly||favorites.has(photo.id))&& (
           <article key={photo.id}>
@@ -333,6 +346,12 @@ function PublicGalleryContent({accessType}) {
               )}
             </button>
             <div className="photo-actions">
+              {type === "p" && !shortPhoto && keepsakesView?.eventShopLive && shopAssetFor(photo) && (
+                <button type="button" aria-label={`Shop gifts & postcards from photo ${index + 1}`}
+                  disabled={openingShop} onClick={() => openCoreShop(photo, shopAssetFor(photo))}>
+                  <ShoppingCart size={18}/> Shop this photo
+                </button>
+              )}
               <button
                 aria-label={`Favorite photo ${index + 1}`}
                 aria-pressed={favorites.has(photo.id)}
@@ -405,7 +424,7 @@ function PublicGalleryContent({accessType}) {
               {photoNotice && <p className="kg-photo-notice" role="status">{photoNotice}</p>}{error && <p className="kg-photo-notice" role="alert">{error}</p>}
               </aside><section className="kg-collection" aria-label="Personalized keepsakes"><h2>Create your keepsake</h2><p>PERSONALIZED PRODUCTS FEATURING YOUR PHOTO</p><div className="kg-product-grid">{keepsakesProducts.map(product => <article className="kg-product-tile" key={product.id}><ProductPreview product={product} asset={{url:mediaUrl(selected.url),label:selected.filename||"Your photo"}} variant={product.variants?.[0]} compact/><div><strong>{product.title}</strong><small>{keepsakeDescription(product.category)}</small>{Number.isInteger(product.retailCents)&&<strong className="kg-price">{new Intl.NumberFormat("en-US",{style:"currency",currency:product.currency||"USD"}).format(product.retailCents/100)}</strong>}<Link className="kg-view-options" to={shopPath(product)} aria-label={`Customize ${product.title}`}>View options</Link></div></article>)}</div>
               {!keepsakesProducts.some(product=>String(product.category).toLowerCase()==='postcard') && <div className="kg-postcard-pending"><strong>Send a Postcard</strong><small>Create a personalized postcard using your photo and a note for your loved ones</small></div>}
-              <button className="kg-all-products" onClick={openCoreShop} disabled={openingShop}><ShoppingCart size={22}/>{openingShop ? "Opening shop…" : "Turn This Photo Into a Keepsake"}</button>
+              <button className="kg-all-products" onClick={() => openCoreShop(selected, selectedAsset)} disabled={openingShop}><ShoppingCart size={22}/>{openingShop ? "Opening shop…" : "Turn This Photo Into a Keepsake"}</button>
               {keepsakesProducts.length > 0 && <><Link className="kg-all-products" to={shopPath()}><ShoppingCart size={22}/> See All Photo Products</Link><p className="kg-preview-note">Product previews use your selected photo. Review the final layout in the shop.</p></>}
             </section>
           </> : <>
@@ -440,7 +459,7 @@ function PublicGalleryContent({accessType}) {
             </span>
             <div>
               {keepsakesView?.eventShopLive && selectedAsset && selected.mediaType !== 'VIDEO' &&
-                <button type="button" onClick={openCoreShop} disabled={openingShop}>
+                <button type="button" onClick={() => openCoreShop(selected, selectedAsset)} disabled={openingShop}>
                   <ShoppingCart size={18}/> {openingShop ? "Opening shop…" : "Shop this photo"}
                 </button>}
               {type==='photo'&&<button onClick={copyPhoto}>Copy Photo Link</button>}
