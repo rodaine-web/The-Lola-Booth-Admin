@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   fetchGalleryMessage,
+  inspectGalleryMarketingSender,
   submitApprovedGallerySms,
 } from "./gallery-twilio-adapter.js";
 import { query, transaction } from "../db/pool.js";
@@ -622,6 +623,52 @@ export async function decideGallerySms(albumId, reviewId, decision, user) {
   });
 }
 
+
+const marketingSenderReady = sender =>
+  sender.registration === "VERIFIED" && sender.embeddedLinks && sender.usSmsSenders > 0;
+
+export async function galleryMarketingReleaseReadiness(albumId) {
+  const campaign = (await query(
+    "SELECT c.*,a.event_id FROM gallery_sms_marketing_campaigns c JOIN gallery_albums a ON a.id=c.album_id WHERE c.album_id=$1",
+    [albumId],
+  )).rows[0];
+  if (campaign?.state !== "HELD") throw fail("The campaign must be held before checking release readiness.");
+  const {config} = await settings();
+  const {marketingReleaseRecipients} = await import("./gallery-sms-marketing-review.js");
+  const [sender, recipients, delivered] = await Promise.all([
+    inspectGalleryMarketingSender(),
+    marketingReleaseRecipients(campaign),
+    query("SELECT contact_hash FROM gallery_notification_deliveries WHERE event_id=$1 AND channel='SMS'",[campaign.event_id]),
+  ]);
+  const existing = new Set(delivered.rows.map(row => row.contact_hash));
+  const pending = recipients.filter(row => !existing.has(row.contactHash))
+    .map(row => estimateMessage(campaign.template,row.link,config));
+  const priced = pending.length > 0 && pending.every(row => row.costMicros !== null);
+  const costMicros = priced ? pending.reduce((sum,row) => sum + row.costMicros,0) : null;
+  const totals = (await query(
+    `SELECT COALESCE((SELECT reserved_micros+actual_micros FROM gallery_notification_budgets
+      WHERE month=date_trunc('month',now())::date),0) AS month_spend,
+      COALESCE((SELECT sum(GREATEST(estimated_micros,COALESCE(actual_micros,0)))
+      FROM gallery_notification_deliveries WHERE event_id=$1 AND channel='SMS'),0) AS gallery_spend`,
+    [campaign.event_id],
+  )).rows[0];
+  const liveEnabled = process.env.APP_ENV === "production" &&
+    process.env.GALLERY_MARKETING_SMS_LIVE_ENABLED === "true" &&
+    process.env.TWILIO_SENDER_REGISTRATION_REVIEWED === "true" &&
+    Boolean(process.env.TWILIO_SENDER_REGISTRATION_EVIDENCE);
+  const issues = [];
+  if (!marketingSenderReady(sender)) issues.push("Twilio must verify the service for SMS with links and at least one US SMS sender.");
+  if (!liveEnabled) issues.push("Live marketing SMS is disabled in Railway.");
+  if (!config.enabled) issues.push("Gallery SMS is disabled in Lola Admin.");
+  if (!priced) issues.push("Eligible recipients and documented rates are required.");
+  if (pending.length > config.maxRecipients || pending.some(row => row.segments !== 1 || row.segments > config.maxSegments)) {
+    issues.push("The campaign exceeds the configured recipient or segment limit.");
+  }
+  if (costMicros !== null && (costMicros + Number(totals.month_spend) > config.monthlyBudgetMicros ||
+    costMicros + Number(totals.gallery_spend) > config.galleryLimitMicros)) issues.push("The campaign exceeds the SMS budget.");
+  return {sender, eligible:pending.length, costMicros, liveEnabled, ready:issues.length === 0, issues};
+}
+
 export async function releaseGalleryMarketingSms(albumId, campaignId, user) {
   return transaction(async () => {
     const config = (await settings(true)).config;
@@ -638,11 +685,15 @@ export async function releaseGalleryMarketingSms(albumId, campaignId, user) {
     if (!album) throw fail("The gallery must still be active.");
     if (!config.enabled) throw fail("Gallery SMS is disabled in notification settings.");
     if (process.env.APP_ENV === "production" && (
-      process.env.GALLERY_SMS_LIVE_ENABLED !== "true" ||
+      process.env.GALLERY_MARKETING_SMS_LIVE_ENABLED !== "true" ||
       process.env.TWILIO_SENDER_REGISTRATION_REVIEWED !== "true" ||
       !process.env.TWILIO_SENDER_REGISTRATION_EVIDENCE ||
       !/^MG[0-9a-f]{32}$/i.test(process.env.TWILIO_MESSAGING_SERVICE_SID || "")
     )) throw fail("Verify and enable the live Twilio sending configuration before release.");
+    if (process.env.APP_ENV === "production") {
+      const sender = await inspectGalleryMarketingSender();
+      if (!marketingSenderReady(sender)) throw fail("The configured Twilio service is not verified for US SMS with links.");
+    }
     const { marketingReleaseRecipients } = await import("./gallery-sms-marketing-review.js");
     const recipients = await marketingReleaseRecipients(campaign);
     const pending = recipients.map(recipient => ({
@@ -827,7 +878,7 @@ export async function processGalleryNotifications({ limit = 10 } = {}) {
         const result = await submitApprovedGallerySms({
           to: decryptSecretJson(d.contact_ciphertext).recipient,
           body: decryptSecretJson(d.body_ciphertext).body,
-        });
+        }, process.env, {marketing:Boolean(d.marketing_campaign_id)});
         await transaction(async () => {
           await query(
             "UPDATE gallery_notification_deliveries SET status=$2,provider_sid=$3,submitted_at=now(),updated_at=now() WHERE id=$1",
