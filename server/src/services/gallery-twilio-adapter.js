@@ -35,11 +35,11 @@ export async function fetchGalleryMessage(sid) {
 export async function submitApprovedGallerySms(
   { to, body },
   config = process.env,
-  { clientFactory = galleryTwilioClient } = {},
+  { clientFactory = galleryTwilioClient, marketing = false } = {},
 ) {
   if (config.APP_ENV !== "production") return { simulated: true };
   if (
-    config.GALLERY_SMS_LIVE_ENABLED !== "true" ||
+    (marketing ? config.GALLERY_MARKETING_SMS_LIVE_ENABLED : config.GALLERY_SMS_LIVE_ENABLED) !== "true" ||
     config.TWILIO_SENDER_REGISTRATION_REVIEWED !== "true" ||
     !config.TWILIO_SENDER_REGISTRATION_EVIDENCE ||
     !/^MG[0-9a-f]{32}$/i.test(config.TWILIO_MESSAGING_SERVICE_SID || "")
@@ -67,4 +67,28 @@ export async function submitApprovedGallerySms(
     shortenUrls: false,
   });
   return { simulated: false, sid: message.sid, status: message.status };
+}
+
+export async function inspectGalleryMarketingSender(config = process.env, clientFactory = galleryTwilioClient) {
+  if (!/^MG[0-9a-f]{32}$/i.test(config.TWILIO_MESSAGING_SERVICE_SID || "")) {
+    throw new AppError("Configure the Twilio Messaging Service.",409,"TWILIO_NOT_CONFIGURED");
+  }
+  try {
+    const service = clientFactory(config).messaging.v1.services(config.TWILIO_MESSAGING_SERVICE_SID);
+    const [campaign, numbers] = await Promise.all([
+      service.usAppToPerson("QE2c6890da8086d771620e9b13fadeba0b").fetch(),
+      service.phoneNumbers.list({limit:100}),
+    ]);
+    return {
+      registration: String(campaign.campaignStatus || "UNKNOWN"),
+      useCase: campaign.usAppToPersonUsecase || null,
+      embeddedLinks: campaign.hasEmbeddedLinks === true,
+      usSmsSenders: numbers.filter(number => /^\+1[2-9]\d{2}[2-9]\d{6}$/.test(number.phoneNumber) &&
+        Array.isArray(number.capabilities) && number.capabilities.some(value => value.toUpperCase() === "SMS")).length,
+    };
+  } catch (error) {
+    const status = Number(error.status);
+    const detail = Number.isInteger(status) && status >= 400 && status <= 599 ? ` (HTTP ${status})` : "";
+    throw new AppError(`Unable to verify the configured Twilio Messaging Service${detail}.`,409,"TWILIO_REGISTRATION_UNVERIFIED");
+  }
 }
