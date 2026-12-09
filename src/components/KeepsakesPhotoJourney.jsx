@@ -110,6 +110,6 @@ export function Memories({journeyBase='/shop',onShop}){
 export function TransferPhotos({target='SHOP',destination='/shop/collection'}){
  const {accept,setSelected}=useKeepsakesPhotos(),navigate=useNavigate(),[transfer]=useState(()=>new URLSearchParams(window.location.hash.slice(1))),code=transfer.get('code'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{window.history.replaceState(null,'',window.location.pathname);},[]);
- async function open(){setBusy(true);try{const data=await photoRequest('handoff/redeem',{code,target});accept(data.token);setSelected(data.selected);navigate(destination,{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function open(){setBusy(true);try{const data=await photoRequest('handoff/redeem',{code,target});accept(data.token);setSelected(data.selected);const item=transfer.get('keepsake');const next=target==='SHOP'&&['postcard','metal-print','premium-acrylic'].includes(item)?destination+'?keepsake='+encodeURIComponent(item):destination;navigate(next,{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
  return <section className="shop-banner shop-information"><h1>Your photos, ready for keepsakes</h1><p>Continue with the photographs you selected. This transfer expires in two minutes and can be opened once.</p>{error?<p role="alert">{error}</p>:<button className="shop-button" onClick={open} disabled={busy||!code}>{busy?'Opening…':'Continue with my photos'}</button>}</section>;
 }
