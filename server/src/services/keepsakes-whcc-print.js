@@ -28,8 +28,26 @@ export async function configureWhccPrint(productKey, artworkUrl, reference, {req
  return providerId(result.items?.[0]?.configuredProductId);
 }
 
+async function waitForWhccPrint(configuredId,request){
+ const path='/commerce/configured-products?ids='+configuredId;
+ for(let attempt=0;attempt<4;attempt++){
+  const result=await whcc(path,null,request);
+  const item=result.items?.find(entry=>entry.configuredProductId===configuredId);
+  if(item?.status==='ready')return;
+  if(item?.status!=='processing'){
+   const codes=(Array.isArray(item?.validationSummary)?item.validationSummary:[])
+    .map(entry=>Number(entry.id)).filter(Number.isSafeInteger).slice(0,8);
+   const details=codes.length?' (validation codes: '+codes.join(', ')+')':'';
+   throw new AppError('WHCC could not prepare the shipping sample'+details+'.',409,'WHCC_NOT_READY');
+  }
+  if(attempt<3)await new Promise(resolve=>setTimeout(resolve,5000));
+ }
+ throw new AppError('WHCC is still processing the shipping sample. Retry verification shortly.',409,'WHCC_NOT_READY');
+}
+
 export async function prepareWhccPrintSubmission(configuredId, quantity, address, {request=fetch}={}){
  const payload=bookPayload(providerId(configuredId),quantity,address);
+ await waitForWhccPrint(configuredId,request);
  const quote=await whcc('/commerce/submissions/calculate',payload,request);
  const shippingCents=validateWhccBookQuote(quote,configuredId,quantity);
  return {payload,shippingCents};
