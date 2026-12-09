@@ -26,6 +26,7 @@ export default function GalleryGuestNotifications({
     [notice, setNotice] = useState("");
   const [marketingReview, setMarketingReview] = useState(null);
   const [campaign, setCampaign] = useState(null);
+  const [readiness, setReadiness] = useState(null);
   const [campaignLoaded, setCampaignLoaded] = useState(false);
   const dialog = useRef(null),
     cancelButton = useRef(null);
@@ -39,6 +40,7 @@ export default function GalleryGuestNotifications({
   useEffect(() => {
     let active = true;
     setCampaign(null);
+    setReadiness(null);
     setCampaignLoaded(false);
     if (canApprove) api.get(base + '/notifications/marketing-campaign').then(result => {
       if (active) { setCampaign(result); setCampaignLoaded(true); }
@@ -52,6 +54,18 @@ export default function GalleryGuestNotifications({
     setError('');
     try {
       setCampaign(await api.post(base + '/notifications/marketing-campaign', {template}));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function checkReleaseReadiness() {
+    setBusy(true);
+    setError('');
+    setReadiness(null);
+    try {
+      setReadiness(await api.get(base + '/notifications/marketing-campaign/readiness'));
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -440,7 +454,12 @@ export default function GalleryGuestNotifications({
         <h3>Marketing SMS campaign</h3>
         {campaign?.state === 'HELD' ? <>
           <p role="status">Held for manual release · {campaign.recipients} recipients · 0 sent</p>
-          <button type="button" disabled={busy} onClick={releaseMarketing}>Release SMS campaign</button>
+          <button type="button" disabled={busy} onClick={checkReleaseReadiness}>Check release readiness</button>
+          {readiness && <div role="status">
+            <p>{readiness.ready ? 'Ready for manual release' : 'Release blocked'} · Twilio A2P {readiness.sender.registration} · {readiness.sender.usSmsSenders} US SMS senders · {readiness.eligible} eligible · Estimated {money(readiness.costMicros)}</p>
+            {readiness.issues.length > 0 && <ul>{readiness.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+          </div>}
+          <button type="button" disabled={busy || !readiness?.ready} onClick={releaseMarketing}>Release SMS campaign</button>
         </> : campaign?.state === 'RELEASED' ?
           <p role="status">Released for delivery · {campaign.releasedCount} recipients</p> :
           <form onSubmit={holdMarketing}>
