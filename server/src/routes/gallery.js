@@ -1,4 +1,4 @@
-import {reviewGalleryMarketingConsent} from '../services/gallery-sms-marketing-review.js';
+import {reviewGalleryMarketingConsent, heldMarketingCampaign, holdMarketingCampaign} from '../services/gallery-sms-marketing-review.js';
 import * as guestRetrieval from '../services/guest-photo-retrieval-service.js';
 import * as guestNotifications from '../services/gallery-notification-service.js';
 import {deleteGalleryAlbum,deleteGalleryPhotos} from '../services/gallery-deletion-service.js';
@@ -206,6 +206,21 @@ galleryAdminRouter.put('/albums/:id/guest-retrieval/restriction',write,requirePe
 galleryAdminRouter.put('/albums/:id/guest-retrieval/:addressId',write,requirePermission('write:integrations'),asyncHandler(async(req,res)=>{const input=z.object({email:z.string().max(254),reviewed:z.boolean(),evidence:z.string().min(20).max(1000)}).strict().parse(req.body);res.json(await guestRetrieval.correctGuestRetrievalAddress(id.parse(req.params.id),id.parse(req.params.addressId),input,req.user));}));
 galleryAdminRouter.get('/albums/:id/notifications',write,asyncHandler(async(req,res)=>res.json(await guestNotifications.notificationPanel(id.parse(req.params.id)))));
 galleryAdminRouter.get('/albums/:id/notification-contacts',write,asyncHandler(async(req,res)=>res.json(await guestNotifications.notificationContacts(id.parse(req.params.id)))));
+const marketingCampaignPath='/albums/:id/notifications/marketing-campaign';
+const marketingCampaignPermission=requirePermission('write:integrations');
+galleryAdminRouter.get(marketingCampaignPath,write,marketingCampaignPermission,asyncHandler(async(req,res)=>{
+ res.set('Cache-Control','no-store').json(await heldMarketingCampaign(id.parse(req.params.id)));
+}));
+galleryAdminRouter.post(marketingCampaignPath,write,marketingCampaignPermission,asyncHandler(async(req,res)=>{
+ const {template}=z.object({template:z.string().trim().min(1).max(800)
+  .refine(value=>value.split('{{secure_photo_link}}').length===2 && /\bSTOP\b/.test(value) && /\bHELP\b/.test(value))}).strict().parse(req.body);
+ res.set('Cache-Control','no-store').json(await holdMarketingCampaign(id.parse(req.params.id),template,req.user));
+}));
+galleryAdminRouter.post(marketingCampaignPath+'/:campaignId/release',write,marketingCampaignPermission,asyncHandler(async(req,res)=>{
+ z.object({confirm:z.literal('RELEASE')}).strict().parse(req.body);
+ res.set('Cache-Control','no-store').json(await guestNotifications.releaseGalleryMarketingSms(
+  id.parse(req.params.id),id.parse(req.params.campaignId),req.user));
+}));
 galleryAdminRouter.post('/albums/:id/notifications/marketing-consent-review',write,requirePermission('write:integrations'),asyncHandler(async(req,res)=>{
  const input=z.object({sourceName:z.string().trim().min(1).max(180),digest:z.string().regex(/^[a-f0-9]{64}$/),
   template:z.string().trim().min(1).max(800).refine(value=>value.split('{{secure_photo_link}}').length===2 && /\bSTOP\b/.test(value) && /\bHELP\b/.test(value))}).strict().parse(req.body);
