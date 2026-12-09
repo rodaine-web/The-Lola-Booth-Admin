@@ -1,4 +1,5 @@
 import {PublicSiteLayout} from '../components/PublicSiteChrome.jsx';
+import {approvedKeepsakeAsset} from '../../shared/keepsakes-product-assets.js';
 import {lolaOrigins} from '../../shared/keepsakes-host.js';
 import {photoRequest} from '../contexts/KeepsakesPhotos.jsx';
 import { useEffect, useRef, useState } from "react";
@@ -19,6 +20,12 @@ import { formatDateOnly } from "../utils/display.js";
 import "../styles/keepsakes-gallery.css";
 import ProductPreview, {canPreviewKeepsake} from "../components/KeepsakesProductPreview.jsx";
 const API = import.meta.env.VITE_API_URL || "/api";
+const halloweenProducts = [
+  {key:'postcard', label:'Postcard', image:'postcard-lifestyle', matches:/postcard/i},
+  {key:'metal-print', label:'Metal Print', image:'frame-metal', matches:/metal.*print/i},
+  {key:'premium-acrylic', label:'Acrylic Block', image:'uv-acrylic-color', matches:/premium.*acrylic/i},
+];
+const dollars = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'});
 const mediaUrl = (url) => `${API.replace(/\/api$/, "")}${url}`;
 async function request(path, options) {
   const r = await fetch(`${API}/gallery${path}`, options),
@@ -236,7 +243,11 @@ function PublicGalleryContent({accessType}) {
     ? keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === photo.id)
     : null;
   const shortPhotoAsset = shopAssetFor(shortPhoto);
-  async function openCoreShop(photo, asset) {
+  const halloweenPhoto = type === "p" && /haunted halloween ball/i.test(data.eventName || '')
+    ? data.media.find(photo => photo.mediaType !== 'VIDEO') : null;
+  const halloweenAsset = shopAssetFor(halloweenPhoto);
+  const halloweenCanShop = Boolean(keepsakesView?.eventShopLive && halloweenAsset);
+  async function openCoreShop(photo, asset, productKey) {
     const assetId = asset?.id;
     setOpeningShop(true);
     setPhotoNotice('');
@@ -247,7 +258,9 @@ function PublicGalleryContent({accessType}) {
       if (!chosen) throw Error('This photo is unavailable for keepsakes.');
       const transfer = await photoRequest('handoff', {target: 'SHOP', selected: [chosen.id]}, access.token);
       const {shop} = lolaOrigins(import.meta.env.VITE_APP_ENV);
-      window.location.assign(shop + '/shop/transfer#code=' + encodeURIComponent(transfer.code));
+      const handoff = new URLSearchParams({code:transfer.code});
+      if (productKey) handoff.set('keepsake',productKey);
+      window.location.assign(shop + '/shop/transfer#' + handoff.toString());
     } catch (error) {
       setPhotoNotice(error.message);
       setOpeningShop(false);
@@ -265,9 +278,47 @@ function PublicGalleryContent({accessType}) {
   };
   return (
     <main
-      className={`customer-gallery ${data.type === "PERSON" ? "personal" : "album"}${fullAlbum ? " lola-full-gallery" : ""}`}
+      className={`customer-gallery ${data.type === "PERSON" ? "personal" : "album"}${fullAlbum ? " lola-full-gallery" : ""}${halloweenPhoto ? " halloween-keepsake-landing" : ""}`}
     >
-      {fullAlbum ? <>
+      {halloweenPhoto ? <section className="halloween-keepsake-hero">
+        <header className="halloween-keepsake-header">
+          <span className="halloween-keepsake-brand">THE LOLA BOOTH</span>
+          <span><LockKeyhole size={15} aria-hidden="true"/> Private gallery</span>
+        </header>
+        <div className="halloween-keepsake-intro">
+          <h1>Make the night a keepsake.</h1>
+          <p>Turn your Halloween Ball photo into something to keep, gift, or mail.</p>
+        </div>
+        <button type="button" className="halloween-keepsake-photo" aria-label="Open your Halloween Ball photo"
+          onClick={() => setActive(data.media.indexOf(halloweenPhoto))}>
+          <img crossOrigin="anonymous" src={mediaUrl(halloweenPhoto.url)} alt="Your Haunted Halloween Ball photo" fetchPriority="high"/>
+        </button>
+        <div className="halloween-keepsake-actions">
+          {halloweenCanShop && <button className="halloween-keepsake-cta" type="button" disabled={openingShop}
+            onClick={() => openCoreShop(halloweenPhoto,halloweenAsset)}>
+            {openingShop ? 'Opening shop…' : 'Shop gifts & postcards'}
+          </button>}
+          {data.allowDownload && <button className="halloween-keepsake-download" type="button"
+            onClick={() => download(halloweenPhoto.id)}>Download my photo</button>}
+          {!data.allowDownload && data.allowZip && <a className="halloween-keepsake-download"
+            href={`${API}/gallery${access}/zip`}>Download my photo</a>}
+        </div>
+        {halloweenCanShop && <section className="halloween-keepsake-products" aria-labelledby="halloween-keepsake-options">
+          <h2 id="halloween-keepsake-options">Find your keepsake</h2>
+          <div>
+            {halloweenProducts.map(({key,label,image,matches}) => {
+              const product = keepsakesView.products?.find(item => item.available && matches.test(item.title));
+              const artwork = approvedKeepsakeAsset(image);
+              return product && artwork && <button key={key} type="button" disabled={openingShop}
+                onClick={() => openCoreShop(halloweenPhoto,halloweenAsset,key)}>
+                <img src={artwork.src} srcSet={artwork.srcSet} sizes="(max-width: 600px) 30vw, 180px" alt="" loading="lazy"/>
+                <strong>{label}</strong>
+                {Number.isInteger(product.retailCents) && <span>{dollars.format(product.retailCents/100)}</span>}
+              </button>;
+            })}
+          </div>
+        </section>}
+      </section> : fullAlbum ? <>
         <header className="lola-full-gallery-header">
           <div><span><LockKeyhole size={14}/> Private gallery</span><h1>{data.title}</h1>
           <p>{[data.eventDate&&formatDateOnly(data.eventDate),`${data.media.length} ${data.media.length===1?'capture':'captures'}`].filter(Boolean).join(' · ')}</p></div>
@@ -324,8 +375,8 @@ function PublicGalleryContent({accessType}) {
         </p>
       )}
       {type === "p" && !selected && photoNotice && <p role="status" className="kg-photo-notice">{photoNotice}</p>}
-      <section className="customer-photo-grid" aria-label="Photos">
-        {data.media.map((photo, index) => (!fullAlbum||!favoritesOnly||favorites.has(photo.id))&& (
+      {(!halloweenPhoto || data.media.length > 1) && <section className="customer-photo-grid" aria-label="Photos">
+        {data.media.map((photo, index) => photo.id !== halloweenPhoto?.id && (!fullAlbum||!favoritesOnly||favorites.has(photo.id))&& (
           <article key={photo.id}>
             <button
               className="photo-open"
@@ -373,14 +424,14 @@ function PublicGalleryContent({accessType}) {
             </div>
           </article>
         ))}
-      </section>
+      </section>}
       {!data.media.length && (
         <div className="gallery-empty">
           <h2>Your moments are on their way.</h2>
           <p>Your host will add approved photos here.</p>
         </div>
       )}
-      <div className="gallery-footer"><button onClick={load}>Refresh gallery</button></div>
+      {!halloweenPhoto && <div className="gallery-footer"><button onClick={load}>Refresh gallery</button></div>}
       {selected && (
         <div
           className={`gallery-lightbox ${keepsakesEnabled ? "keepsakes-lightbox" : ""}`}
