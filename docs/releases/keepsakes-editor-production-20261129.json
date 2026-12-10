@@ -1,0 +1,36 @@
+{
+  "dateChicago": "2026-11-29",
+  "approvedByOwner": "move to prod",
+  "productionBaseline": "1b488c093628bfc10f72c0e84a494486aa0261e2",
+  "qualifiedStaging": "a4e5c87015c391417a1ba4276d87ac4471c637bc",
+  "stagingPRs": [
+    156,
+    158
+  ],
+  "selectedFiles": 35,
+  "scope": [
+    "Manual whole-order shipping and Admin-confirmed delivery",
+    "Saved checkout shipping charges based on published Shippo examples, not live quotes",
+    "Portrait and landscape print formats",
+    "Separate print resize, zoom, source crop and flips",
+    "Consistent postcard artwork colors and QR readability",
+    "Gallery discovery landing and photo retrieval configuration"
+  ],
+  "configurationPlan": {
+    "inHouseStockUnitsEach": 50,
+    "rateSource": "ADMIN_REFERENCE",
+    "sourceScope": "Production-owned published Keepsakes-enabled galleries only; retain publication/access-key/media permissions",
+    "checkout": "Enable after production prerequisites pass",
+    "sms": "Remain disabled",
+    "supplierProducts": "Remain deferred",
+    "digitalEditing": "Remain unavailable until genuine source mappings reviewed"
+  },
+  "preserved": [
+    "production CSP/API origins/domains and shop root redirect",
+    "production-only scripts, documents and legacy Gallery module",
+    "credentials and payment account binding",
+    "all production data and order history"
+  ],
+  "verification": "Staging full CI, local pixel/db tests and hosted desktop/mobile checks passed; candidate CI required before merge",
+  "rollback": "Pause new checkout; preserve orders, refunds, records and manual-shipment tables."
+}

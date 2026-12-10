@@ -24,6 +24,10 @@ export default function GalleryGuestNotifications({
     [providerStatus, setProviderStatus] = useState(null),
     [contacts, setContacts] = useState(null),
     [notice, setNotice] = useState("");
+  const [marketingReview, setMarketingReview] = useState(null);
+  const [campaign, setCampaign] = useState(null);
+  const [readiness, setReadiness] = useState(null);
+  const [campaignLoaded, setCampaignLoaded] = useState(false);
   const dialog = useRef(null),
     cancelButton = useRef(null);
   const base = `/gallery-admin/albums/${albumId}`;
@@ -33,6 +37,54 @@ export default function GalleryGuestNotifications({
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, [albumId]);
+  useEffect(() => {
+    let active = true;
+    setCampaign(null);
+    setReadiness(null);
+    setCampaignLoaded(false);
+    if (canApprove) api.get(base + '/notifications/marketing-campaign').then(result => {
+      if (active) { setCampaign(result); setCampaignLoaded(true); }
+    }).catch(failure => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [base, canApprove]);
+  async function holdMarketing(e) {
+    e.preventDefault();
+    const template = new FormData(e.currentTarget).get('heldTemplate');
+    setBusy(true);
+    setError('');
+    try {
+      setCampaign(await api.post(base + '/notifications/marketing-campaign', {template}));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function checkReleaseReadiness() {
+    setBusy(true);
+    setError('');
+    setReadiness(null);
+    try {
+      setReadiness(await api.get(base + '/notifications/marketing-campaign/readiness'));
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function releaseMarketing() {
+    if (window.prompt('Release the held SMS campaign for delivery now? Type RELEASE to confirm.') !== 'RELEASE') return;
+    setBusy(true);
+    setError('');
+    try {
+      setCampaign(await api.post(base + '/notifications/marketing-campaign/' + campaign.id + '/release', {confirm:'RELEASE'}));
+      await load();
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function openReview() {
     setBusy(true);
     setError("");
@@ -103,6 +155,22 @@ export default function GalleryGuestNotifications({
       );
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function reviewMarketingConsent(e) {
+    e.preventDefault();
+    const fields = new FormData(e.currentTarget);
+    setBusy(true);
+    setError('');
+    setMarketingReview(null);
+    try {
+      setMarketingReview(await api.post(base + '/notifications/marketing-consent-review', {
+        sourceName: fields.get('sourceName'), digest: fields.get('digest'), template: fields.get('template'),
+      }));
+    } catch (failure) {
+      setError(failure.message);
     } finally {
       setBusy(false);
     }
@@ -382,8 +450,45 @@ export default function GalleryGuestNotifications({
           {!deliveries.length && <p>No notifications have been queued.</p>}
         </div>
       )}
+      {canApprove && campaignLoaded && <section aria-label="Marketing SMS campaign">
+        <h3>Marketing SMS campaign</h3>
+        {campaign?.state === 'HELD' ? <>
+          <p role="status">Held for manual release · {campaign.recipients} recipients · 0 sent</p>
+          <button type="button" disabled={busy} onClick={checkReleaseReadiness}>Check release readiness</button>
+          {readiness && <div role="status">
+            <p>{readiness.ready ? 'Ready for manual release' : 'Release blocked'} · Twilio A2P {readiness.sender.registration} · {readiness.sender.usSmsSenders} US SMS senders · {readiness.eligible} eligible · Estimated {money(readiness.costMicros)}</p>
+            {readiness.issues.length > 0 && <ul>{readiness.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
+          </div>}
+          <button type="button" disabled={busy || !readiness?.ready} onClick={releaseMarketing}>Release SMS campaign</button>
+        </> : campaign?.state === 'RELEASED' ?
+          <p role="status">Released for delivery · {campaign.releasedCount} recipients</p> :
+          <form onSubmit={holdMarketing}>
+            <p>Use the recorded marketing consent. Lola checks matching photo links and STOP exclusions before holding the batch.</p>
+            <label>Marketing SMS draft<textarea name="heldTemplate" required maxLength={800}/></label>
+            <button disabled={busy}>Hold SMS campaign</button>
+          </form>}
+      </section>}
       {contacts && (
         <section>
+          {canApprove && <details>
+            <summary>Review marketing consent import</summary>
+            <p>Enter the source filename and SHA-256 fingerprint of all consented SMS phone and photo filename pairs. The review records consent, checks personal links and recorded STOP exclusions, and queues no messages.</p>
+            <form onSubmit={reviewMarketingConsent}>
+              <label>Consent source filename<input name="sourceName" required maxLength={180}/></label>
+              <label>Consent sheet fingerprint<input name="digest" required pattern="[a-f0-9]{64}"/></label>
+              <label>SMS draft with secure photo link<textarea name="template" required maxLength={800}/></label>
+              <button disabled={busy}>Record consent and check eligibility</button>
+            </form>
+            {marketingReview && <section aria-label="Marketing consent results">
+              <dl>{[
+                ['Sheet contacts', marketingReview.sheetContacts], ['Consent recorded', marketingReview.recorded],
+                ['STOP or CRM opt-out exclusions', marketingReview.stopExcluded],
+                ['Private links verified', marketingReview.privateLinksVerified], ['Private links unverified', marketingReview.linksUnverified],
+                ['Eligible using recorded opt-outs', marketingReview.eligible], ['Queued', marketingReview.queued],
+              ].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+              <p>Sample ({marketingReview.segments} SMS segments): {marketingReview.sample}</p>
+            </section>}
+          </details>}
           <h3>Transactional photo-delivery authorization</h3>
           <p>
             Record explicit guest authorization or another reviewed basis.

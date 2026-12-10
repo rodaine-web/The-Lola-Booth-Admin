@@ -80,11 +80,6 @@
 @media(max-width:580px){.lola-event-card{grid-template-columns:1fr}.lola-event-card img{height:155px}}
 
 .lola-gallery-shell{background:#faf6ef}
-.lola-gallery-masthead{width:min(1080px,calc(100% - 40px));margin:auto;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:19px 0 15px;border-bottom:1px solid #cdbfa9}
-.lola-gallery-masthead .lola-gallery-wordmark{font:600 clamp(17px,3vw,23px)/1 'Lola Editorial',Georgia,serif;letter-spacing:.16em;text-decoration:none}
-.lola-gallery-masthead nav{display:flex;gap:22px;font-family:Georgia,serif}
-.lola-gallery-masthead nav a{text-decoration:none}
-.lola-gallery-masthead nav a:hover{text-decoration:underline}
 .lola-shop .lola-event-library,.lola-shop .lola-memory-viewer{width:min(1080px,calc(100% - 40px));max-width:none;margin:0 auto;padding:24px 0 42px;text-align:left}
 .lola-event-library h1{margin:12px 0 8px}
 .lola-event-library .lola-event-intro{font:italic 18px/1.4 Georgia,serif;margin:0 0 22px}
@@ -110,8 +105,7 @@
 .lola-memory-viewer .lola-viewer-notice{margin:9px 0 0}
 .lola-memory-viewer .lola-photo-thumbnails{width:100%;margin:14px 0 0;padding:2px}
 @media(max-width:580px){
- .lola-gallery-masthead,.lola-shop .lola-event-library,.lola-shop .lola-memory-viewer{width:calc(100% - 24px)}
- .lola-gallery-masthead nav{gap:12px}
+ .lola-shop .lola-event-library,.lola-shop .lola-memory-viewer{width:calc(100% - 24px)}
  .lola-viewer-heading{gap:9px}
  .lola-memory-viewer .lola-photo-stage{grid-template-columns:34px minmax(0,1fr) 34px;gap:5px}
  .lola-memory-viewer .lola-photo-stage button{padding:4px}

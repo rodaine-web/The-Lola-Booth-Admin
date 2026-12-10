@@ -106,14 +106,98 @@
           "value": "no-store"
         }
       ]
+    },
+    {
+      "source": "/p/:token([A-Za-z0-9_-]{43})",
+      "has": [
+        {
+          "type": "host",
+          "value": "staginggallery.thelolabooth.com"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        }
+      ]
     }
   ],
   "rewrites": [
-    {"source": "/gallery/text-updates", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates.html"},
-    {"source": "/gallery/text-updates-privacy", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates-privacy.html"},
-    {"source": "/gallery/text-updates-terms", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates-terms.html"},
-    {"source": "/gallery/text-updates.js", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates.js"},
-    {"source": "/gallery/text-updates.css", "has": [{"type": "host", "value": "staging.thelolabooth.com"}], "destination": "/staging-site/gallery/text-updates.css"},
+    {
+      "source": "/brand/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/brand/:path*"
+    },
+    {
+      "source": "/google-tag.js",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/google-tag.js"
+    },
+    {
+      "source": "/gallery/text-updates",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/gallery/text-updates.html"
+    },
+    {
+      "source": "/gallery/text-updates-privacy",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/gallery/text-updates-privacy.html"
+    },
+    {
+      "source": "/gallery/text-updates-terms",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/gallery/text-updates-terms.html"
+    },
+    {
+      "source": "/gallery/text-updates.js",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/gallery/text-updates.js"
+    },
+    {
+      "source": "/gallery/text-updates.css",
+      "has": [
+        {
+          "type": "host",
+          "value": "staging.thelolabooth.com"
+        }
+      ],
+      "destination": "/staging-site/gallery/text-updates.css"
+    },
     {
       "source": "/keepsakes-navigation.js",
       "has": [

@@ -78,6 +78,3 @@ footer{background:#0f0f0f;color:#eee;padding:35px 0}.footer-grid{display:grid;gr
 
 /* CMS publication state must override card and section layout display rules. */
 [data-package-key][hidden],[data-experience-key][hidden],[data-event-key][hidden],[data-cms-event][hidden],[data-cms-testimonial-section][hidden]{display:none!important}
-
-/* Intentional CMS unpublishing must win over component display rules. */
-[hidden]{display:none!important}

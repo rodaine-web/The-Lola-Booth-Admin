@@ -7,35 +7,11 @@ export default function KeepsakesBooksAdmin({writable}){
  const [editor,setEditor]=useState(null),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
  const [busy,setBusy]=useState(false),[supplier,setSupplier]=useState(null),[provider,setProvider]=useState('WHCC');
  const [productRef,setProductRef]=useState(''),[catalogRef,setCatalogRef]=useState(''),[pageCount,setPageCount]=useState('');
- const [qualification,setQualification]=useState(null),[qaRef,setQaRef]=useState('metal-print'),[qaOptions,setQaOptions]=useState({}),[qaResult,setQaResult]=useState(null),[fulfillment,setFulfillment]=useState([]);
  const [mapping,setMapping]=useState(null),[mappingValues,setMappingValues]=useState({});
  useEffect(()=>{let active=true;api.get('/keepsakes-admin/books').then(value=>{if(active)setData(value);}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[]);
  async function run(action){
   if(busy)return;setBusy(true);setError('');setNotice('');
   try{await action();}catch(e){setError(e.message);}finally{setBusy(false);}
- }
- async function openEditor(draft){
-  const result=await api.post('/keepsakes-admin/books/drafts/'+draft.id+'/whcc-editor',{});
-  window.location.assign(result.editUrl);
- }
- async function checkEditor(draft){
-  const {status}=await api.get('/keepsakes-admin/books/drafts/'+draft.id+'/whcc-editor');
-  const message={READY:'WHCC reports that this configuration is ready.',NEEDS_WORK:'WHCC reports that this configuration needs more work.',PENDING:'WHCC is still processing this configuration.'};
-  setNotice(message[status]);
- }
- async function uploadProof(draft,file){
-  if(!file)return;
-  await api.upload('/keepsakes-admin/books/drafts/'+draft.id+'/proof/'+draft.revision,file,'PUT');
-  await reload();setNotice('PDF proof is ready for customer review.');
- }
- async function sandboxSubmission(draft,submit){
-  if(submit&&data.live&&!window.confirm("Send this paid order to live WHCC for production and shipping?"))return;
-  setFulfillment([]);
-  const path='/keepsakes-admin/books/drafts/'+draft.id+'/whcc-test-submission';
-  const result=submit?await api.post(path,{}):await api.get(path);
-  setFulfillment(result.fulfillment||[]);
-  const orders=result.orders?.map(order=>[order.confirmationId,order.status].filter(Boolean).join(' · ')).join(', ');
-  setNotice(`WHCC submission ${result.submissionId}${result.status?' · '+result.status:''}${orders?' · '+orders:''}`);
  }
  async function reload(){setData(await api.get('/keepsakes-admin/books'));}
  async function inspect(operation){
@@ -55,7 +31,6 @@ export default function KeepsakesBooksAdmin({writable}){
   await api.patch('/keepsakes-admin/books/variants/'+editor.id+'/price',{retailCents:Math.round(Number(amount)*100),reason});
   setEditor(null);await reload();setNotice('Variant price saved for future quotes.');
  }
- const qaProduct=qualification?.products?.find(item=>item.ref===qaRef);
  const mappingFields=mapping?.provider==='GELATO'
   ?[['providerProductId','Gelato product UID'],['pageCount','Supported API page count']]
   :[['providerProductId','WHCC product reference'],['size','Enabled size'],['coverType','Enabled cover type'],['coverMaterial','Enabled cover material']];
@@ -65,32 +40,9 @@ export default function KeepsakesBooksAdmin({writable}){
   {error&&<p className="ka-error" role="alert">{error}</p>}
   {!data&&!error&&<p>Loading book variants…</p>}
   {data&&<>
-   <p>WHCC key: {data.credentials.whcc?'Configured':'Missing'} · Gelato key: {data.credentials.gelato?'Configured':'Missing'}</p>
-   <p className="ka-sandbox">{data.live?"WHCC fulfills paid orders using the verified shipping address.":"WHCC staging uses sandbox fulfillment."}</p>
+   <p>WHCC test key: {data.credentials.whcc?'Configured':'Missing'} · Gelato key: {data.credentials.gelato?'Configured':'Missing'}</p>
+   <p className="ka-sandbox">WHCC uses its test host. Gelato account type is unconfirmed: catalogue, specifications and pricing checks only. Order submission is unavailable.</p>
    <p>{data.workflow}</p>
-   {writable&&data.workflowEnabled&&<fieldset disabled={busy}>
-    <legend>WHCC product qualification</legend>
-    <p>Check an exact product configuration and base cost with WHCC before enabling fulfillment.</p>
-    <button onClick={()=>run(async()=>setQualification(await api.get('/keepsakes-admin/books/whcc-qualification')))}>Load WHCC options</button>
-    {qualification&&<>
-     <label>Product<select value={qaRef} onChange={e=>{setQaRef(e.target.value);setQaOptions({});setQaResult(null);}}>
-       {qualification.products.map(item=><option key={item.ref} value={item.ref}>{item.title}</option>)}
-     </select></label>
-     {qaProduct?.error&&<p role="alert">{qaProduct.error}</p>}
-     {qaProduct?.fields?.filter(item=>item.field!=='size'&&item.values.length>0).map(item=><label key={item.field}>{item.label}
-      <select value={qaOptions[item.field]||qaProduct.defaultSelections?.[item.field]||''} onChange={e=>{const options={...qaOptions};if(e.target.value)options[item.field]=e.target.value;else delete options[item.field];setQaOptions(options);setQaResult(null);}}>
-       <option value="">Supplier default</option>{item.values.map(value=><option key={value.id} value={value.id}>{value.label}</option>)}
-      </select></label>)}
-     <button disabled={Boolean(qaProduct?.error)} onClick={()=>run(async()=>setQaResult(await api.post('/keepsakes-admin/books/whcc-qualification',{ref:qaRef,selections:qaOptions})))}>Check configuration</button>
-     {qaResult&&<pre className="ka-supplier-result">{JSON.stringify(qaResult,null,2)}</pre>}
-    </>}
-   </fieldset>}
-   {fulfillment.length>0&&<section aria-label="WHCC fulfillment">
-    <h3>WHCC fulfillment</h3>
-    {fulfillment.map((order,index)=><div key={index}><p>{order.orderNumber} · {order.status}</p>
-     {order.shipments.map((item,i)=><p key={i}>{[item.carrier,item.shippingMethod,item.trackingNumber].filter(Boolean).join(' · ')}</p>)}
-    </div>)}
-   </section>}
    <div className="ka-actions">{['WHCC','GELATO'].map(name=><button key={name} disabled={busy} onClick={()=>run(async()=>setSupplier(await api.get('/keepsakes-admin/books/suppliers/'+name)))}>Check {name} catalogue</button>)}</div>
    <div className="ka-form">
     <fieldset className="ka-variant" disabled={busy}>
@@ -128,12 +80,7 @@ export default function KeepsakesBooksAdmin({writable}){
     <div className="ka-actions"><button disabled={busy}>Save future price</button><button disabled={busy} type="button" onClick={()=>setEditor(null)}>Cancel</button></div>
    </form>}
    <h3>Book drafts and proof queue ({data.drafts.length})</h3>
-   {data.drafts.length?data.drafts.map(draft=><details key={draft.id}><summary>{draft.label} · {draft.audience} · {draft.status} · revision {draft.revision}</summary><p>{draft.books.length} book(s) · {draft.books.reduce((n,book)=>n+book.photos.length,0)} different photos · {draft.books.reduce((n,book)=>n+book.copies,0)} copies · {draft.approved_at?'Proof approved':'Awaiting final proof'}</p><p>Draft ID: {draft.id}</p>{writable&&data.workflowEnabled&&draft.status==='APPROVED'&&
-    <div className="ka-actions"><button disabled={busy} onClick={()=>run(()=>sandboxSubmission(draft,true))}>{data.live?'Submit to WHCC':'Submit to WHCC sandbox'}</button><button disabled={busy} onClick={()=>run(()=>sandboxSubmission(draft,false))}>Check submission status</button></div>}{draft.proof?.response==='REVISION_REQUESTED'&&<p>Requested revision: {draft.proof.note}</p>}
-   {writable&&data.workflowEnabled&&draft.status!=='ORDERED'&&(!draft.proof||draft.proof.version===1&&draft.proof.response==='REVISION_REQUESTED')&&
-    <label>{draft.proof?'Upload revised PDF proof':'Upload PDF proof'}<input type="file" accept="application/pdf" disabled={busy} onChange={e=>{
-     const file=e.currentTarget.files[0];e.currentTarget.value='';run(()=>uploadProof(draft,file));
-    }}/></label>}{writable&&data.workflowEnabled&&(draft.status==='DRAFT'||draft.proof?.response==='REVISION_REQUESTED')&&draft.books.length===1&&data.variants.some(variant=>variant.id===draft.variant_id&&variant.provider==='WHCC'&&variant.verified_at)&&<><p>WHCC imports the selected photos in the background. If the photo tray is empty, return here and reopen the same project.</p><button disabled={busy} onClick={()=>run(()=>openEditor(draft))}>Open or reopen WHCC editor</button> <button disabled={busy} onClick={()=>run(()=>checkEditor(draft))}>Check WHCC project status</button></>}</details>):<p>No book drafts yet. Drafts are not paid orders or revenue.</p>}
+   {data.drafts.length?data.drafts.map(draft=><details key={draft.id}><summary>{draft.label} · {draft.audience} · {draft.status} · revision {draft.revision}</summary><p>{draft.books.length} book(s) · {draft.books.reduce((n,book)=>n+book.photos.length,0)} different photos · {draft.books.reduce((n,book)=>n+book.copies,0)} copies · {draft.approved_at?'Proof approved':'Awaiting final proof'}</p><p>Draft ID: {draft.id}</p></details>):<p>No book drafts yet. Drafts are not paid orders or revenue.</p>}
   </>}
  </section>;
 }

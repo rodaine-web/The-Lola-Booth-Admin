@@ -1,1 +1,82 @@
-(()=>{"use strict";const API=String(window.LOLA_CONFIG?.apiBase||"").replace(/\/$/,"");const token=new URLSearchParams(location.search).get("token")||location.pathname.split("/").filter(Boolean).pop();const status=document.getElementById("status"),frame=document.getElementById("frame"),download=document.getElementById("download"),accept=document.getElementById("accept"),name=document.getElementById("name"),notice=document.getElementById("notice"),buttons=[document.getElementById("acceptTop"),document.getElementById("acceptBtn")];let proposal=null;function enabled(){return proposal&&["SENT","VIEWED"].includes(proposal.status)}function update(){const ok=enabled();accept.style.display=ok?"block":"none";buttons.forEach(b=>b.disabled=!ok);if(proposal?.status==="ACCEPTED"){status.textContent="This proposal has been accepted.";status.className="status success"}}async function load(){try{if(!API||!token)throw new Error("This proposal link is incomplete.");const [a,b]=await Promise.all([fetch(API+"/api/public/proposals/"+encodeURIComponent(token),{cache:"no-store"}),fetch(API+"/api/public/proposals/"+encodeURIComponent(token)+"/preview",{cache:"no-store"})]);if(!a.ok||!b.ok)throw new Error("This proposal is unavailable or the secure link has expired.");const data=await a.json();proposal=data.proposal;if(data.acceptanceWording)document.getElementById("copy").textContent=data.acceptanceWording;frame.onload=()=>{const d=frame.contentDocument;if(!d)return;frame.style.height=Math.max(d.documentElement.scrollHeight,d.body.scrollHeight,1500)+8+"px";d.querySelectorAll('a[href="#accept"]').forEach(link=>link.onclick=e=>{e.preventDefault();accept.scrollIntoView({behavior:"smooth"});name.focus()})};frame.srcdoc=await b.text();download.href=API+"/api/public/proposals/"+encodeURIComponent(token)+"/pdf";status.textContent=[proposal.proposal_number,proposal.event_name||proposal.event_type,proposal.status].filter(Boolean).join(" · ");update();if(new URLSearchParams(location.search).get("download")==="pdf")location.assign(download.href)}catch(e){status.textContent=e.message;status.className="status error";frame.style.display="none"}}async function doAccept(){if(!enabled())return;if(!name.value.trim()){notice.textContent="Please enter your full name.";notice.className="notice error";return}buttons.forEach(b=>b.disabled=true);try{const r=await fetch(API+"/api/public/proposals/"+encodeURIComponent(token)+"/accept",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acceptedByName:name.value.trim()})});const d=await r.json();if(!r.ok)throw new Error(d?.error?.message||"Could not accept proposal.");proposal={...proposal,...d.proposal,status:"ACCEPTED"};notice.textContent="Accepted. The LOLA team has been notified and will send your deposit invoice next.";notice.className="notice success";update()}catch(e){notice.textContent=e.message;notice.className="notice error";buttons.forEach(b=>b.disabled=false)}}document.getElementById("acceptTop").onclick=()=>{accept.scrollIntoView({behavior:"smooth"});name.focus()};document.getElementById("acceptBtn").onclick=doAccept;load()})();
+(() => {
+  "use strict";
+  const API="https://stagingapi.thelolabooth.com";
+  const params=new URLSearchParams(location.search);
+  const token=params.get("token")||location.pathname.split("/").filter(Boolean).pop();
+  const statusEl=document.getElementById("status");
+  const frame=document.getElementById("proposalFrame");
+  const download=document.getElementById("downloadBtn");
+  const acceptCard=document.getElementById("acceptCard");
+  const acceptCopy=document.getElementById("acceptanceCopy");
+  const acceptName=document.getElementById("acceptName");
+  const acceptNotice=document.getElementById("acceptNotice");
+  const acceptButtons=[document.getElementById("acceptTop"),document.getElementById("acceptBtn"),document.getElementById("acceptMobile")];
+  const mobileTotal=document.getElementById("mobileTotal");
+  let proposal=null;
+
+  const money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(v||0));
+  const canAccept=()=>proposal&&!proposal.view_only&&["SENT","VIEWED"].includes(proposal.status);
+
+  function setAcceptState(){
+    const enabled=canAccept();
+    const viewOnly=Boolean(proposal?.view_only);
+    acceptButtons.forEach(b=>b.hidden=viewOnly);
+    document.getElementById("mobileSticky").style.visibility=viewOnly?"hidden":"";
+    if(viewOnly){statusEl.textContent="Proposal copy — for review only. The primary client receives the acceptance link.";statusEl.className="status";}
+    acceptCard.style.display=enabled?"block":"none";
+    acceptButtons.forEach(b=>b.disabled=!enabled);
+    if(proposal?.status==="ACCEPTED"){
+      statusEl.textContent="This proposal has been accepted.";
+      statusEl.className="status success";
+    }
+  }
+
+  async function load(){
+    if(!token){statusEl.textContent="This proposal link is incomplete.";statusEl.className="status error";return;}
+    try{
+      const [dataRes,previewRes]=await Promise.all([
+        fetch(`${API}/api/public/proposals/${encodeURIComponent(token)}`,{headers:{Accept:"application/json"},cache:"no-store"}),
+        fetch(`${API}/api/public/proposals/${encodeURIComponent(token)}/preview`,{headers:{Accept:"text/html"},cache:"no-store"})
+      ]);
+      if(!dataRes.ok||!previewRes.ok)throw new Error("This proposal is unavailable or the secure link has expired.");
+      const data=await dataRes.json();
+      proposal=data.proposal;
+      if(data.acceptanceWording)acceptCopy.textContent=data.acceptanceWording;
+      const html=await previewRes.text();
+      frame.srcdoc=html;
+      download.href=`${API}/api/public/proposals/${encodeURIComponent(token)}/pdf`;
+      download.removeAttribute("aria-disabled");
+      statusEl.textContent=[proposal.proposal_number,proposal.event_name||proposal.event_type,proposal.status].filter(Boolean).join(" · ");
+      mobileTotal.textContent=`${proposal.proposal_number||"Proposal"} · ${money(proposal.total||proposal.pricing_snapshot?.total)}`;
+      setAcceptState();
+    }catch(err){
+      statusEl.textContent=err.message||"We could not load this proposal.";
+      statusEl.className="status error";
+      frame.style.display="none";
+    }
+  }
+
+  async function accept(){
+    if(!canAccept())return;
+    if(!acceptName.value.trim()){acceptNotice.textContent="Please enter your full name.";acceptNotice.className="notice error";acceptName.focus();return;}
+    acceptButtons.forEach(b=>b.disabled=true);acceptNotice.textContent="Confirming acceptance…";acceptNotice.className="notice";
+    try{
+      const r=await fetch(`${API}/api/public/proposals/${encodeURIComponent(token)}/accept`,{method:"POST",headers:{"Content-Type":"application/json","Accept":"application/json"},body:JSON.stringify({acceptedByName:acceptName.value.trim()})});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data?.error?.message||"We could not accept this proposal.");
+      proposal={...proposal,...data.proposal,status:"ACCEPTED"};
+      acceptNotice.textContent="Accepted. Thank you. The LOLA team will follow up with your next steps.";
+      acceptNotice.className="notice success";
+      setAcceptState();
+    }catch(err){
+      acceptNotice.textContent=err.message||"We could not accept this proposal.";
+      acceptNotice.className="notice error";
+      acceptButtons.forEach(b=>b.disabled=false);
+    }
+  }
+
+  document.getElementById("acceptTop").addEventListener("click",()=>{acceptCard.scrollIntoView({behavior:"smooth",block:"center"});acceptName.focus();});
+  document.getElementById("acceptMobile").addEventListener("click",()=>{acceptCard.scrollIntoView({behavior:"smooth",block:"center"});acceptName.focus();});
+  document.getElementById("acceptBtn").addEventListener("click",accept);
+  load();
+})();

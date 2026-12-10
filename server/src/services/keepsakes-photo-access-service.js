@@ -1,3 +1,5 @@
+import {digitalEditSourceAllowed,manualUnbrandedEditAllowed} from '../../../shared/keepsakes-photo-access.js';
+import {eventKeepsakesLiveEnabled} from '../../../shared/keepsakes-environment.js';
 import {keepsakesPublicOrigin} from '../../../shared/keepsakes-host.js';
 import crypto from 'node:crypto';
 import {stagingEmailPolicy} from '../config/staging-safety.js';
@@ -107,17 +109,6 @@ export async function directPhotoAccess(type,code){
 export async function sessionAssets(sessionToken){
  assertKeepsakes();if(!/^[\w-]{43}$/.test(sessionToken||''))throw unavailable();
  const session=(await query('SELECT * FROM keepsakes_photo_sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now()',[hash(sessionToken)])).rows[0];
- return authorizedSessionAssets(session);
-}
-
-// Internal callers must first establish authorization to the owning record.
-export async function sessionAssetsForBookDraft(sessionId){
- assertKeepsakes();
- const {rows:[session]}=await query('SELECT * FROM keepsakes_photo_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>now()',[sessionId]);
- return authorizedSessionAssets(session);
-}
-
-async function authorizedSessionAssets(session){
  if(!session)throw unavailable();
  const assets=[],albums=[];
  for(const scope of session.scopes){
@@ -134,7 +125,7 @@ async function authorizedSessionAssets(session){
    mapped=mapped.map(a=>({...a,canDownload:a.included===true&&includedDownloads.has(a.media_id)}));
    const represented=new Set(mapped.map(a=>a.media_id)),commerce=await keepsakesSettings(albumId);for(const a of anchors)if(!represented.has(a.id))mapped.push({...a,media_id:a.id,kind:'COMPOSITE',branded:true,label:'Event photo',included:true,merchandise_eligible:commerce.enabled&&commerce.brandedMerchandise,digital_eligible:false,canDownload:a.lookup_download_allowed===true});
   }
-  const album=(await query('SELECT a.id,a.title,e.event_date FROM gallery_albums a JOIN events e ON e.id=a.event_id WHERE a.id=$1',[albumId])).rows[0];
+  const album=(await query('SELECT a.id,a.title,e.event_date FROM gallery_albums a LEFT JOIN events e ON e.id=a.event_id WHERE a.id=$1',[albumId])).rows[0];
   if(!mapped.length)continue;
   if(!albums.some(a=>a.id===albumId))albums.push(album);
   for(const a of mapped)if(!assets.some(row=>row.id===a.id))assets.push({...a,albumId});
@@ -149,7 +140,10 @@ export async function photoCollection(sessionToken){
  for(const scope of session.scopes){if(scope.client)emails.add((await validClientPhotoScope(scope.client)).email);if(scope.phoneAccessId){const row=(await query('SELECT email_ciphertext FROM gallery_phone_email_verifications WHERE access_id=$1 AND verified_at IS NOT NULL ORDER BY verified_at DESC LIMIT 1',[scope.phoneAccessId])).rows[0];if(row)emails.add(decryptSecretJson(row.email_ciphertext).email);}}
  // A contact hint belongs to this bearer session only. It is never an identity grant.
  const contactEmail=emails.size===1?[...emails][0]:null;
- return {contactEmail,findMyImage:session.scopes.every(s=>!s.direct&&!s.client),expiresAt:session.expires_at,audience:session.scopes.some(s=>s.client)?'CLIENT':'GUEST',albums,assets:assets.map(a=>({id:a.id,albumId:a.albumId,allowedProductIds:settings.get(a.albumId)?.enabled?settings.get(a.albumId).productIds:[],retailMerchandiseEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&(!a.branded||settings.get(a.albumId)?.brandedMerchandise===true),retailDigitalEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&((['ORIGINAL','PROCESSED'].includes(a.kind)&&!a.branded)||(a.kind==='BRANDED_STRIP'&&a.branded)),sessionId:a.session_id||null,label:a.label||'Event photo',kind:a.kind,branded:a.branded===true,width:a.width,height:a.height,included:a.included===true,merchandiseEligible:a.merchandise_eligible===true,digitalEligible:a.digital_eligible===true,canDownload:a.canDownload===true,url:`/api/keepsakes/photos/assets/${a.id}`}))};
+ const {rows:eventAlbums}=eventKeepsakesLiveEnabled()
+  ?await query('SELECT DISTINCT s.album_id FROM keepsakes_event_samples s JOIN gallery_albums a ON a.id=s.album_id WHERE a.keepsakes_store_live AND s.enabled AND s.album_id=ANY($1::uuid[])',[[...settings].filter(([,row])=>row.enabled).map(([id])=>id)])
+  :{rows:[]};
+ return {contactEmail,eventKeepsakesAlbumIds:eventAlbums.map(row=>row.album_id),findMyImage:session.scopes.every(s=>!s.direct&&!s.client),expiresAt:session.expires_at,audience:session.scopes.some(s=>s.client)?'CLIENT':'GUEST',albums,assets:assets.map(a=>({id:a.id,albumId:a.albumId,allowedProductIds:settings.get(a.albumId)?.enabled?settings.get(a.albumId).productIds:[],retailMerchandiseEligible:settings.get(a.albumId)?.enabled===true&&a.merchandise_eligible===true&&(!a.branded||settings.get(a.albumId)?.brandedMerchandise===true),retailDigitalEligible:digitalEditSourceAllowed(a,settings.get(a.albumId)),manualUnbrandedEdit:manualUnbrandedEditAllowed(a,settings.get(a.albumId)),sessionId:a.session_id||null,label:a.label||'Event photo',kind:a.kind,branded:a.branded===true,width:a.width,height:a.height,included:a.included===true,merchandiseEligible:a.merchandise_eligible===true,digitalEligible:a.digital_eligible===true,canDownload:a.canDownload===true,url:`/api/keepsakes/photos/assets/${a.id}`}))};
 }
 export async function collectionPhoto(sessionToken,id){
  const {assets}=await sessionAssets(sessionToken),asset=assets.find(a=>a.id===id);if(!asset)throw unavailable();

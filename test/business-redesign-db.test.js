@@ -109,21 +109,6 @@ test('business plan publication, public privacy, CMS preservation and accepted p
    console.log('INTERACTIVE_REDESIGN_QA http://localhost:5198 /staging-site/index.html — synthetic database only; no worker or external email');
    try{if(process.env.BUSINESS_EXPERIENCES_BROWSER_TEST==='true')await(await import('./helpers/business-experiences-browser.mjs')).qualifyBusinessExperiences({origin:'http://localhost:5198',clientId:customer.id,eventId:event.id,token:jwt.sign({sub:owner.id},process.env.JWT_SECRET)});else await new Promise(resolve=>process.once('SIGINT',resolve));}finally{await vite.close();}
   }
-  // Editing the general Catalog must feed the published pricing profile used by proposals.
-  const premium=plans.filter(p=>p.tier_key==='EVENT_PREMIUM');
-  for(const p of premium){const edited=await call('packages/'+p.id,{user:owner,method:'PATCH',body:{included_hours:6,duration:6}});assert.equal(edited.status,200,JSON.stringify(edited.body));assert.equal(edited.body.pricing_profile.serviceHours,6);}
-  const untouched=(await pricing.currentPricingCatalog()).snapshot.packages.find(p=>p.id===premium[0].id);assert.equal(untouched.pricing_profile.serviceHours,4,'Draft edits do not change published commercial terms');
-  const durationDraft=await call('pricing/drafts',{user:owner,method:'POST',body:{}});assert.equal(durationDraft.status,201);
-  const durationPublished=await call('pricing/'+durationDraft.body.id+'/publish',{user:owner,method:'POST',body:{}});assert.equal(durationPublished.status,200);
-  const premium360=premium.find(p=>p.pricing_profile.experience==='360');
-  const single=await call('pricing/quotes',{user:owner,method:'POST',body:{catalogVersion:durationDraft.body.id,eventCategory:'PROFESSIONAL',customerType:'BUSINESS',selections:[{packageId:premium360.id}],businessPlan:{includedPackageIds:[premium360.id]},override:{travelAmountCents:0,reason:'Single Premium six-hour regression'}}});
-  assert.equal(single.status,201,JSON.stringify(single.body));assert.equal(single.body.serviceTotalCents,249900);assert.equal(single.body.entitlements[0].serviceHours,6);
-  const singleEvent=await one("INSERT INTO events(client_id,event_name,event_type,event_date,start_time,end_time,status) VALUES($1,'QA ONLY — six hour Premium','Corporate Event','2038-07-10','17:00','23:00','DRAFT') RETURNING id",[customer.id]);
-  const singleProposal=await proposalSvc.createProposal({...req,body:{client_id:customer.id,event_id:singleEvent.id,pricing_quote_id:single.body.id,scenario_enabled:true,proposal_title:'QA ONLY — single Premium six hours',selected_experiences:[{experience_id:ids['360'],name:'The Lola 360',packages:[{package_id:premium360.id,name:premium360.name,price:2499,included_hours:4}]}]}});
-  assert.equal(singleProposal.selected_experiences.length,1);assert.equal(singleProposal.selected_experiences[0].packages[0].included_hours,6);
-  const singleDetail=singleProposal.line_items_snapshot.find(l=>l.type==='PACKAGE').detail;assert.match(singleDetail,/6 hours/);assert.doesNotMatch(singleDetail,/4 hours/);
-  assert.equal((await pricing.currentPricingCatalog()).snapshot.packages.find(p=>p.id===premium360.id).pricing_profile.serviceHours,6);
-
 
  }finally{if(server)await new Promise(resolve=>server.close(resolve));if(pool)await pool.end();await base.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await base.end();}
 });

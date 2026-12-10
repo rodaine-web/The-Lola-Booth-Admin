@@ -1,3 +1,6 @@
+import {eventKeepsakesLiveEnabled} from '../../../shared/keepsakes-environment.js';
+import {keepsakesReadiness,keepsakesSettings} from './keepsakes-service.js';
+import {writeAudit} from './audit-service.js';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { query, transaction } from '../db/pool.js';
@@ -14,6 +17,36 @@ const metadata = z.object({
 
 export async function adminSamples(albumId) {
  return { samples:(await query(`SELECT ${fields} FROM keepsakes_event_samples WHERE album_id=$1 ORDER BY product,slot`,[albumId])).rows };
+}
+
+export async function galleryStoreStatus(albumId){
+ const {rows:[album]}=await query('SELECT keepsakes_store_live FROM gallery_albums WHERE id=$1',[albumId]);
+ return {live:album?.keepsakes_store_live===true,ready:eventKeepsakesLiveEnabled()&&keepsakesReadiness().checkout};
+}
+
+export async function setGalleryStoreLive(albumId,raw,user){
+ if(process.env.APP_ENV!=='production')throw missing();
+ const {live}=z.object({live:z.boolean()}).strict().parse(raw);
+ return transaction(async()=>{
+  await query('SELECT id FROM gallery_albums WHERE id=$1 FOR UPDATE',[albumId]);
+  if(live){
+   if(!eventKeepsakesLiveEnabled()||!keepsakesReadiness().checkout)throw new AppError('Live payments or Lob mailing are still being configured.',409,'EVENT_STORE_NOT_READY');
+   const settings=await keepsakesSettings(albumId);
+   if(!settings.enabled)throw new AppError('Enable keepsake shopping for this gallery first.',409,'EVENT_STORE_NOT_READY');
+   const {rows:products}=await query(`SELECT p.provider,p.operational_config FROM keepsakes_products p
+    WHERE p.id=ANY($1::uuid[]) AND p.active AND p.verified AND p.retired_at IS NULL
+    AND p.tax_code ~ '^txcd_[0-9]{8}$' AND jsonb_array_length(p.variants)>0
+    AND EXISTS(SELECT 1 FROM keepsakes_event_samples s WHERE s.album_id=$2 AND s.product=p.catalogue_key AND s.enabled)`,
+    [settings.productIds,albumId]);
+   if(!products.some(p=>p.provider==='LOB')||!products.some(p=>p.provider==='IN_HOUSE'&&p.operational_config?.productionReady&&
+    (p.operational_config.stockUnits==null?p.operational_config.stockConfirmed:p.operational_config.stockUnits>0))){
+    throw new AppError('Enable a postcard sample and an in-house sample with confirmed production and stock. Both products must be allowed for this gallery.',409,'EVENT_STORE_NOT_READY');
+   }
+  }
+  await query('UPDATE gallery_albums SET keepsakes_store_live=$2 WHERE id=$1',[albumId,live]);
+  await writeAudit({req:{user},action:live?'keepsakes_gallery_store_launched':'keepsakes_gallery_store_paused',entity:'gallery_album',entityId:albumId,after:{live}});
+  return galleryStoreStatus(albumId);
+ });
 }
 
 export async function addSample(albumId,product,raw) {

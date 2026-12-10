@@ -28,3 +28,18 @@ test('editing and merchandise pickers use their distinct scoped permissions',asy
  assert.equal(eligibleProductPhotos({...KEEPSAKES_CORE_PRODUCTS.find(p=>p.key==='edited-strip'),productId:'edit'},[a]).length,1);
  assert.equal(eligibleProductPhotos({...KEEPSAKES_CORE_PRODUCTS.find(p=>p.key==='framed-photo'),productId:'frame'},[a]).length,0);
 });
+
+test('an opted-in branded reference can order an unbranded edit without unlocking the package',async()=>{
+ const {manualUnbrandedEditAllowed,eligibleProductPhotos,photoSourceForProduct}=await import('../shared/keepsakes-photo-access.js');
+ const reference={id:'reference',kind:'COMPOSITE',branded:true,merchandise_eligible:true,
+  retailDigitalEligible:false,allowedProductIds:['photo','package']};
+ const gallery={enabled:true,brandedMerchandise:true,manualUnbrandedEdits:true};
+ const product={key:'edited-photo',productId:'photo',collection:'digital',source:'ORIGINAL_UNBRANDED'};
+ assert.equal(manualUnbrandedEditAllowed(reference,{...gallery,manualUnbrandedEdits:false}),false);
+ assert.equal(manualUnbrandedEditAllowed(reference,{...gallery,brandedMerchandise:false}),false);
+ reference.manualUnbrandedEdit=manualUnbrandedEditAllowed(reference,gallery);
+ assert.equal(photoSourceForProduct(product,[reference],reference.id).manualOriginalMatch,true);
+ assert.deepEqual(eligibleProductPhotos(product,[reference]),[reference]);
+ assert.deepEqual(eligibleProductPhotos({...product,productId:'different-gallery'},[reference]),[]);
+ assert.deepEqual(eligibleProductPhotos({...product,key:'edited-package',productId:'package',source:'PHOTO_AND_STRIP'},[reference]),[]);
+});

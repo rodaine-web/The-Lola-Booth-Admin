@@ -1,6 +1,4 @@
-import {assertClientOrigin,setClientCookie} from '../services/client-session-service.js';
-import {startGalleryBookAccess,verifyGalleryBookAccess} from '../services/gallery-book-access.js';
-import {eventKeepsakesEnabled} from '../../../shared/keepsakes-environment.js';
+import {eventKeepsakesEnabled,keepsakesEnabled} from '../../../shared/keepsakes-environment.js';
 import * as eventFulfillment from '../services/keepsakes-event-fulfillment.js';
 import {eventTestOrders,saveEventTestOrder} from '../services/keepsakes-event-test-orders.js';
 import * as eventSamples from '../services/keepsakes-event-samples.js';
@@ -19,7 +17,7 @@ import * as shipping from '../services/keepsakes-shipping-service.js';
 import * as guestRetrieval from '../services/guest-photo-retrieval-service.js';
 import * as guestNotifications from '../services/gallery-notification-service.js';
 import * as production from '../services/keepsakes-production-service.js';
-import {premiumSupplierCatalogue,whccQualificationCatalogue,qualifyWhccConfiguration} from '../services/keepsakes-premium-suppliers.js';
+import {premiumSupplierCatalogue} from '../services/keepsakes-premium-suppliers.js';
 import * as books from '../services/keepsakes-book-service.js';
 import {stationProposalQuote} from '../services/keepsake-station-proposal-service.js';
 import {stationPolicyAdmin,saveStationPolicy,previewStationPolicy,publishStationPolicy} from '../services/keepsake-station-policy-service.js';
@@ -47,29 +45,6 @@ export const keepsakesPublicRouter=Router();
 keepsakesPublicRouter.use((_req,_res,next)=>{try{shop.assertKeepsakes();next();}catch(e){next(e);}},noCache);
 keepsakesPublicRouter.use(rateLimit({windowMs:60000,limit:90,standardHeaders:true,legacyHeaders:false,skip:req=>req.method==='GET'&&/^\/photos\/assets\/[\w-]+$/.test(req.path)}));
 keepsakesPublicRouter.use('/photos/assets',rateLimit({windowMs:60000,limit:600,standardHeaders:true,legacyHeaders:false}));
-keepsakesPublicRouter.get('/books/whcc-assets/:draftId/:revision/:assetId',asyncHandler(async(req,res)=>{
- const {whccDraftPhoto}=await import('../services/keepsakes-whcc-editor.js');
- const {bytes,mime}=await whccDraftPhoto({
-  draftId:id.parse(req.params.draftId),revision:z.coerce.number().int().positive().parse(req.params.revision),
-  assetId:id.parse(req.params.assetId),expires:z.coerce.number().int().positive().parse(req.query.expires),
-  signature:z.string().max(43).parse(req.query.signature),
- });
- res.type(mime).send(bytes);
-}));
-const galleryOrderInput=z.object({token:z.string().regex(/^[A-Za-z0-9_-]{43}$/),kind:z.enum(['BOOK','ALBUM'])});
-const galleryOrderLimit=rateLimit({windowMs:15*60000,limit:15,standardHeaders:true,legacyHeaders:false});
-keepsakesPublicRouter.post('/books/gallery-access',galleryOrderLimit,wrap(req=>{
- assertClientOrigin(req);
- const {token,kind}=galleryOrderInput.strict().parse(req.body);
- return startGalleryBookAccess(req,token,kind);
-}));
-keepsakesPublicRouter.post('/books/gallery-access/verify',galleryOrderLimit,asyncHandler(async(req,res)=>{
- assertClientOrigin(req);
- const {token,kind,challenge,code}=galleryOrderInput.extend({challenge:id,code:z.string().regex(/^\d{6}$/)}).strict().parse(req.body);
- const result=await verifyGalleryBookAccess(token,kind,challenge,code);
- setClientCookie(res,result.clientToken);
- res.json({code:result.code});
-}));
 keepsakesPublicRouter.get('/books/variants',wrap(r=>books.bookVariants(r.get('Authorization')?photoBearer(r):null)));
 keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandler(async(req,res)=>{
  const artwork=await books.bookPageArtwork(photoBearer(req),id.parse(req.params.albumId),z.enum(['portrait','landscape']).parse(req.params.orientation));
@@ -78,13 +53,6 @@ keepsakesPublicRouter.get('/books/page-artwork/:albumId/:orientation',asyncHandl
 }));
 keepsakesPublicRouter.get('/books/drafts',wrap(r=>books.listBookDrafts(photoBearer(r))));
 keepsakesPublicRouter.post('/books/drafts',wrap(r=>books.saveBookDraft(photoBearer(r),r.body)));
-keepsakesPublicRouter.post('/books/drafts/:id/checkout',wrap(r=>books.checkoutBookDraft(photoBearer(r),id.parse(r.params.id),r.body)));
-keepsakesPublicRouter.get('/books/drafts/:id/proof',wrap(r=>books.bookProofStatus(photoBearer(r),id.parse(r.params.id))));
-keepsakesPublicRouter.get('/books/drafts/:id/proof/:version',asyncHandler(async(req,res)=>{
- const bytes=await books.downloadBookProof(photoBearer(req),id.parse(req.params.id),z.coerce.number().int().min(1).max(2).parse(req.params.version));
- res.attachment('Lola-Keepsake-Proof.pdf').type('application/pdf').send(bytes);
-}));
-keepsakesPublicRouter.post('/books/drafts/:id/proof',wrap(r=>books.respondToBookProof(photoBearer(r),id.parse(r.params.id),r.body)));
 keepsakesPublicRouter.get('/catalogue',wrap(()=>keepsakesCoreCatalogue()));
 const photoLookupLimit=rateLimit({windowMs:15*60000,limit:10,standardHeaders:true,legacyHeaders:false});
 const photoBearer=req=>{const token=req.get('Authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];if(!token)throw new AppError('Request a new photo access link.',401,'PHOTO_ACCESS_REQUIRED');return token;};
@@ -146,13 +114,6 @@ keepsakesPublicRouter.get('/orders/:token/items/:index/preview',asyncHandler(asy
 keepsakesPublicRouter.get('/orders/:token/edited/:id',asyncHandler(async(req,res)=>{const file=await editing.editedDownload(req.params.token,id.parse(req.params.id));res.type(file.mime).attachment(file.filename).send(file.bytes);}));
 keepsakesPublicRouter.get('/orders/:token',wrap(r=>shop.keepsakesOrderView(r.params.token)));
 keepsakesPublicRouter.get('/artwork/:token',asyncHandler(async(req,res)=>res.type('image/png').send(await keepsakesSupplierArtwork(req.params.token))));
-keepsakesPublicRouter.get('/whcc-print-test-artwork',asyncHandler(async(req,res)=>{
- if(process.env.APP_ENV!=='staging')return res.sendStatus(404);
- const {default:sharp}=await import('sharp');
- const testImage=await sharp({create:{width:1800,height:1200,channels:3,background:'#96816e'}})
-  .withMetadata({density:300}).jpeg().toBuffer();
- res.type('image/jpeg').send(testImage);
-}));
 keepsakesPublicRouter.get('/orders/:token/downloads/:id',asyncHandler(async(req,res)=>{const file=await shop.keepsakesDownload(req.params.token,id.parse(req.params.id));res.type(file.mime).attachment(file.filename).send(file.bytes);}));
 
 export const keepsakesAdminRouter=Router();
@@ -184,9 +145,12 @@ function eventLayoutParams(req) {
  return {albumId,variant,orientation,count};
 }
 function eventSampleAlbum(req){
- if(eventKeepsakesEnabled())return id.parse(req.params.id);
+ if(eventKeepsakesEnabled()||(process.env.APP_ENV==='production'&&keepsakesEnabled()))return id.parse(req.params.id);
  return eventLayoutAlbum(req);
 }
+const eventStorePath='/albums/:id/event-store';
+keepsakesAdminRouter.get(eventStorePath,layoutWrite,wrap(r=>eventSamples.galleryStoreStatus(eventSampleAlbum(r))));
+keepsakesAdminRouter.put(eventStorePath,layoutWrite,wrap(r=>eventSamples.setGalleryStoreLive(eventSampleAlbum(r),r.body,r.user)));
 const samplePath='/albums/:id/event-samples';
 keepsakesAdminRouter.get('/albums/:id/event-test-orders',layoutWrite,wrap(r=>eventTestOrders(eventLayoutAlbum(r))));
 keepsakesAdminRouter.get(samplePath,layoutWrite,wrap(r=>eventSamples.adminSamples(eventSampleAlbum(r))));
@@ -319,38 +283,6 @@ keepsakesAdminRouter.get('/editing',wrap(r=>editing.editingJobs(r.user)));
 keepsakesAdminRouter.get('/editing/:id/source/:index',asyncHandler(async(req,res)=>{const file=await editing.editingSource(id.parse(req.params.id),z.coerce.number().int().min(0).max(1).parse(req.params.index),req.user);res.type(file.mime).attachment('Lola-edit-source.jpg').send(file.bytes);}));
 keepsakesAdminRouter.post('/editing/:id/:deliverable',requirePermission('write:operations'),raw({type:['image/jpeg','image/png'],limit:'20mb'}),wrap(r=>editing.completeEditedOutput(id.parse(r.params.id),r.params.deliverable,r.body,r.user)));
 keepsakesAdminRouter.get('/books',wrap(r=>books.bookAdmin(r.user)));
-keepsakesAdminRouter.get('/books/whcc-qualification',wrap(r=>whccQualificationCatalogue(r.user)));
-keepsakesAdminRouter.post('/books/whcc-qualification',requirePermission('write:integrations'),wrap(r=>qualifyWhccConfiguration(r.body,r.user)));
-keepsakesAdminRouter.post('/whcc-print-test-reference',requirePermission('write:integrations'),wrap(async r=>{
- const {assertKeepsakesManager}=await import('../services/keepsakes-admin-service.js');
- assertKeepsakesManager(r.user);
- if(process.env.APP_ENV!=='staging')throw new AppError('Staging only.',404,'NOT_FOUND');
- const {product}=z.object({product:z.enum(['metal-print','premium-acrylic'])}).strict().parse(r.body);
- const {configureWhccPrint,prepareWhccPrintSubmission}=await import('../services/keepsakes-whcc-print.js');
- const {whccSandboxAddress}=await import('../services/keepsakes-whcc-editor.js');
- const id=await configureWhccPrint(product,'https://stagingapi.thelolabooth.com/api/keepsakes/whcc-print-test-artwork',`lola-staging-shipping-${product}-v1`);
- const {shippingCents}=await prepareWhccPrintSubmission(id,1,whccSandboxAddress);
- return {id,shippingCents};
-}));
-keepsakesAdminRouter.post('/books/drafts/:id/whcc-test-submission',requirePermission('write:integrations'),wrap(async r=>{
- const {submitWhccSandboxBook}=await import('../services/keepsakes-whcc-editor.js');
- return submitWhccSandboxBook(id.parse(r.params.id),r.user);
-}));
-keepsakesAdminRouter.get('/books/drafts/:id/whcc-test-submission',requirePermission('write:integrations'),wrap(async r=>{
- const {readWhccSandboxBook}=await import('../services/keepsakes-whcc-editor.js');
- return readWhccSandboxBook(id.parse(r.params.id),r.user);
-}));
-keepsakesAdminRouter.put('/books/drafts/:id/proof/:revision',requirePermission('write:integrations'),raw({type:'application/pdf',limit:'10mb'}),wrap(r=>
- books.uploadBookProof(id.parse(r.params.id),z.coerce.number().int().positive().parse(r.params.revision),r.body,r.user)
-));
-keepsakesAdminRouter.post('/books/drafts/:id/whcc-editor',requirePermission('write:integrations'),wrap(async r=>{
- const {openWhccTestEditor}=await import('../services/keepsakes-whcc-editor.js');
- return openWhccTestEditor(id.parse(r.params.id),r.user);
-}));
-keepsakesAdminRouter.get('/books/drafts/:id/whcc-editor',requirePermission('write:integrations'),wrap(async r=>{
- const {readWhccTestEditor}=await import('../services/keepsakes-whcc-editor.js');
- return readWhccTestEditor(id.parse(r.params.id),r.user);
-}));
 keepsakesAdminRouter.get('/catalogue',wrap(()=>keepsakesCoreCatalogue({admin:true})));
 keepsakesAdminRouter.get('/',wrap(r=>admin.keepsakesDashboard(r.user)));
 const eventProductionIndex=z.coerce.number().int().min(0).max(29);

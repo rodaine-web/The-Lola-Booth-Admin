@@ -27,9 +27,17 @@ test('disposable PostgreSQL: website proposal outbox is atomic, deduplicated and
   const user=(await query("INSERT INTO users(name,email,password_hash) VALUES('QA availability staff','staff@example.invalid','not-a-login') RETURNING *")).rows[0];
   async function approve(id){const preview=await previewLeadAvailability(id);return confirmLeadAvailability(id,{confirmed:true,fingerprint:preview.fingerprint,calendarRevision:preview.calendar.revision,...(preview.existingClient?{clientId:preview.existingClient.id}:{})},user);}
   const lead=await newLead();
+  const missingVenue=await newLead({email:'missing-venue@example.invalid',venueAddress:''});
+  const venueApproval=await approve(missingVenue.id);
+  assert.equal(venueApproval.preparation.status,'REVIEW_REQUIRED');
+  assert.match(venueApproval.preparation.reason,/venue address/);
+  assert.ok(venueApproval.preparation.taskId);
+  assert.deepEqual((await previewLeadAvailability(missingVenue.id)).preparation,venueApproval.preparation);
+
   await queueWebsiteProposal(lead.id);
   assert.equal((await query('SELECT count(*)::int n FROM automation_jobs WHERE related_entity_id=$1',[lead.id])).rows[0].n,0,'Arrival cannot send a proposal');
-  await Promise.all(Array.from({length:8},()=>approve(lead.id)));
+  const approvals=await Promise.all(Array.from({length:8},()=>approve(lead.id)));
+  assert.equal(approvals[0].preparation.status,'PENDING');
   await Promise.all(Array.from({length:8},()=>queueWebsiteProposal(lead.id)));
   assert.equal((await query("SELECT count(*)::int n FROM automation_jobs WHERE related_entity_id=$1",[lead.id])).rows[0].n,1);
   const outcomes=await Promise.all(Array.from({length:8},()=>processWebsiteProposalHandoffs()));

@@ -19,11 +19,3 @@ export function businessFeatures(tier,key){
  return [...common,...specific[index]];
 }
 export function businessPackageDefinitions(){return primaryExperienceKeys.flatMap(key=>businessPlanTiers.map((tier,index)=>({key,tier,name:businessPlanNames[tier],price:businessRates[key][index],hours:businessCoverage[index],prints:key==='360'?0:businessPrints[index],included:businessIncludedCount(tier),catalog:['ACTIVATION','CAMPAIGN'].includes(tier)?'ACTIVATION':'PROFESSIONAL',features:businessFeatures(tier,key)})));}
-
-// A plan can price fewer experiences than its full-rate allowance. Only
-// experiences actually selected belong in the quotation.
-export const businessSelectedIncludedCount=(tier,selectedCount)=>Math.min(businessIncludedCount(tier),selectedCount);
-export function businessIncludedPackageIds(tier,packageIds,preferred=[]){
- const ids=[...new Set(packageIds)],count=businessSelectedIncludedCount(tier,ids.length);
- return [...new Set([...(preferred||[]).filter(id=>ids.includes(id)),...ids])].slice(0,count);
-}

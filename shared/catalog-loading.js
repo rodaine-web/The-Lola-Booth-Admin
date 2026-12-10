@@ -1,4 +1,3 @@
-import {proposalCatalogPackage} from './catalog-package-duration.js';
 // Catalog lists follow the API's 100-record page limit.
 export async function loadCatalog(get, resource) {
   const rows = [];
@@ -17,7 +16,7 @@ export async function loadCatalog(get, resource) {
 // Commercial editors use published prices; Catalog screens keep editing draft rows.
 export async function loadProposalCatalog(get,resource){
  if(['packages','addons'].includes(resource)){
-  try{const rows=(await get('/pricing/current'))[resource];return resource==='packages'?rows.map(proposalCatalogPackage):rows;}
+  try{return (await get('/pricing/current'))[resource];}
   catch(error){if(error.status!==404)throw error;}
  }
  return loadCatalog(get,resource);

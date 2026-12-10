@@ -20,7 +20,10 @@ test('staging and preview hosts allow only staging API',()=>{
 });
 test('both policies preserve core security and noindex headers',()=>{
  for(const r of policies)for(const header of ['X-Content-Type-Options','Permissions-Policy','X-Frame-Options']) assert.ok(r.headers.some(h=>h.key===header));
- assert.ok(config.headers.some(r=>r.source==='/(.*)'&&!r.has&&!r.missing&&r.headers.some(h=>h.key==='X-Robots-Tag'&&h.value.includes('noindex'))));
+ const noindex=(host,path)=>config.headers.some(r=>matches(r,host)&&new RegExp('^'+r.source+'$').test(path)&&r.headers.some(h=>h.key==='X-Robots-Tag'&&h.value.includes('noindex')));
+ for(const host of ['admin.thelolabooth.com','gallery.thelolabooth.com','stagingshop.thelolabooth.com','preview.vercel.app'])assert.ok(noindex(host,'/shop/collection'),host);
+ for(const route of ['/shop/cart','/shop/review','/shop/access','/shop/products/invalid'])assert.ok(noindex('shop.thelolabooth.com',route),route);
+ for(const route of ['/shop','/shop/collection','/shop/products/keychain'])assert.equal(noindex('shop.thelolabooth.com',route),false,route);
 });
 test('production and staging Gallery roots open the discovery landing without changing staff routes',()=>{
  for(const host of ['gallery.thelolabooth.com']){

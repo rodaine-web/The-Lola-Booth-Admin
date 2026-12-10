@@ -32,7 +32,9 @@ test('approved shop preserves the twelve-product catalogue and secure photo entr
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:path.join(output,`home-${width}.png`),fullPage:true});
    await page.goto(origin+'/shop/collection');await page.getByRole('heading',{name:'Our Keepsake Collections'}).waitFor();
-   await page.locator('.shop-product').filter({has:page.getByRole('heading',{name:'Photo Keychain',exact:true})}).getByText('$24.99',{exact:true}).waitFor();
+   const keychain=page.locator('.shop-product').filter({has:page.getByRole('heading',{name:'Photo Keychain',exact:true})});
+   await keychain.getByText('$24.99',{exact:true}).waitFor();
+   await keychain.getByText('Ordering unavailable',{exact:true}).waitFor();
    assert.equal(await page.locator('.shop-product').count(),12);
    assert.equal(await page.getByRole('heading',{name:/mug|coaster|calendar/i}).count(),0);
    await page.getByRole('link',{name:'Everyday Keepsakes',exact:true}).click();
@@ -43,7 +45,7 @@ test('approved shop preserves the twelve-product catalogue and secure photo entr
    await page.getByRole('link',{name:'Find My Photos',exact:true}).last().click();
    await page.getByLabel('Your secure Lola Booth photo link').fill('https://evil.example/gallery/photo/not-your-private-photo123');
    await page.getByRole('button',{name:'Find My Photos',exact:true}).click();await page.getByRole('alert').waitFor();
-   await page.getByLabel('Your secure Lola Booth photo link').fill('https://staginggallery.thelolabooth.com/gallery/photo/synthetic-private-photo-link123456');
+   await page.getByLabel('Your secure Lola Booth photo link').fill('https://gallery.thelolabooth.com/gallery/photo/synthetic-private-photo-link123456');
    await page.getByRole('button',{name:'Find My Photos',exact:true}).click();
    await page.getByRole('heading',{name:'Your events'}).waitFor();
    assert.deepEqual(errors,[]);await page.close();

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {catalogPackageFeatureLabels} from '../shared/package-entitlements.js';
 import {businessPackageDefinitions} from '../shared/business-plans.js';
 import {calculateCatalogQuote} from '../server/src/services/catalog-pricing-engine.js';
 import {customerPricing} from '../shared/customer-pricing.js';
@@ -19,8 +20,7 @@ test('all four additional-experience discount scenarios and undefined combinatio
  assert.equal(quote('EVENT',['glam','360','mirror','vogue'],['glam'],{additionalDiscountPercent:0}).status,'PRICED');
 });
 test('internal rates require Admin, exact included count, consistent tier and a scoped Campaign schedule',()=>{
- assert.equal(quote('EVENT_PREMIUM',['glam'],['glam']).businessPlan.includedCount,1);
- assert.throws(()=>quote('EVENT_PREMIUM',['glam','360'],['glam']),/exactly 2/);
+ assert.throws(()=>quote('EVENT_PREMIUM',['glam'],['glam']),/exactly 2/);
  const q=quote('CAMPAIGN',['glam','360'],['glam','360'],{coverageHours:10,scope:'Base day 10 hours. Each eligible experience has 750 prints; extra dates quoted separately.'});assert.equal(q.entitlements[0].serviceHours,10);
  assert.throws(()=>calculateCatalogQuote({version:'qa',eventCategory:'PROFESSIONAL',selections:[{packageId:'glam:EVENT'}]},catalog),/Admin quotation/);
  const customer=customerPricing(q);assert.equal(customer.businessPlan,undefined);assert.equal(customer.catalogKey,undefined);assert.equal(customer.entitlements[0].tier,undefined);assert.ok(customer.lines.every(l=>l.originalUnitPriceCents===undefined));
@@ -41,21 +41,12 @@ test('digital-only business print overrides require an audited Admin approval an
  assert.throws(()=>calculateCatalogQuote({...input,override:{travelAmountCents:0}},catalog,{admin:true,simpleAdmin:true}),/audited business print override/);
 });
 
-
-test('one 360 experience can use every business tier at full rate without adding another experience',()=>{
- for(const tier of ['EVENT','EVENT_PLUS','EVENT_PREMIUM','ACTIVATION','CAMPAIGN']){
-  const q=quote(tier,['360'],['360']);
-  assert.equal(q.status,'PRICED');assert.equal(q.entitlements.length,1);
-  assert.equal(q.businessPlan.includedCount,1);assert.equal(q.businessPlan.additionalCount,0);
-  assert.equal(q.businessPlan.discountPercent,0);
-  assert.equal(q.serviceTotalCents,packages.find(p=>p.id==='360:'+tier).starting_price*100);
+test('proposal package choices show configured coverage and print allowances',()=>{
+ for(const pkg of packages){
+  const profile=pkg.pricing_profile;
+  const labels=catalogPackageFeatureLabels(pkg,profile.featureLabels.map(label=>({label})));
+  assert.ok(labels.includes(`${profile.serviceHours} hours of guest-facing operation`));
+  if(profile.experience!=='360')assert.ok(labels.some(label=>label.includes(`${profile.prints} physical prints`)));
+  assert.doesNotMatch(labels.join(' '),/\{(?:hours|prints)\}/);
  }
-});
-test('included choices follow actual selected packages and recover when an experience is removed',async()=>{
- const {businessIncludedPackageIds}=await import('../shared/business-plans.js');
- assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['360'],['glam','360']),['360']);
- assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['360'],[]),['360']);
- assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['360','mirror'],['glam']),['360','mirror']);
- assert.deepEqual(businessIncludedPackageIds('EVENT',['glam','360'],['360']),['360']);
- assert.deepEqual(businessIncludedPackageIds('EVENT_PREMIUM',['glam','360','mirror'],['mirror','glam']),['mirror','glam']);
 });

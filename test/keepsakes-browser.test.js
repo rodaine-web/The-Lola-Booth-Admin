@@ -184,7 +184,11 @@ test('Keepsakes customizer preserves photo/crop/cart choices and requires an aut
       for (const count of [1, 2, 3, 6]) { photoCount = count; await page.goto(`${origin}/keepsakes-qa/photo/synthetic-token?product=mug`); await page.getByRole('heading', { name: 'Photo Mug', exact: true,level:2 }).waitFor(); assert.equal(await page.getByRole('button', { name: /^Select Photo \d+$/ }).count(), count); }
       enabled = false; await page.reload(); await page.getByRole('heading', { name: 'Enjoy your photos', exact: true }).waitFor(); assert.equal(await page.getByRole('button', { name: 'Add to cart', exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true); assert.deepEqual(errors, []);
-      await page.goto(`${origin}/keepsakes-qa/order/private-synthetic-order`); await page.getByRole('heading', { name: 'Photo Mug', exact: true,level:3 }).waitFor(); assert.match(await page.locator('body').innerText(), /in production/i);assert.equal(await page.locator('.ks-timeline li.complete').count(),3);await page.screenshot({path:path.join(output,`order-${width}.png`),fullPage:true});
+      await page.goto(`${origin}/keepsakes-qa/order/private-synthetic-order`); await page.getByRole('heading', { name: 'Photo Mug', exact: true,level:3 }).waitFor(); const progress = page.getByRole('list', { name: 'Order progress' });
+      assert.match(await progress.innerText(), /Preparing your order/);
+      assert.doesNotMatch(await page.locator('body').innerText(), /in production|in[- ]house|prodigi/i);
+      assert.equal(await progress.locator('li.complete').count(), 2);
+      await page.screenshot({path:path.join(output,`order-${width}.png`),fullPage:true});
       await page.close();
     }
   } finally { await browser?.close(); await vite.close(); }

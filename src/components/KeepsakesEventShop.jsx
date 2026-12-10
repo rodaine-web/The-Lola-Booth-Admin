@@ -1,4 +1,4 @@
-import {useNavigate} from 'react-router-dom';
+import {useLocation,useNavigate} from 'react-router-dom';
 import { useEffect, useRef, useState } from 'react';
 import { GuestPhoto, useKeepsakesPhotos } from '../contexts/KeepsakesPhotos.jsx';
 import KeepsakesSamplePostcard from './KeepsakesSamplePostcard.jsx';
@@ -45,11 +45,11 @@ const descriptions = {
   'framed-photo': 'Ready to display.',
   'acrylic-display': 'Set between clear acrylic panels.',
   'metal-print': 'Printed on metal with a luminous finish.',
-  'premium-acrylic': 'UV printed directly onto acrylic.',
+  'premium-acrylic': 'A fine-art glossy print behind 1-inch-thick clear acrylic.',
 };
 const price = cents => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(cents/100);
 
-function ProductOptions({ product, options, preferredOrientation, retailImage, start }) {
+function ProductOptions({ product, options, preferredOrientation, retailImage, start, browseOnly }) {
   const count=Math.max(...options.map(option=>option.count));
   const matching=options.filter(option=>option.count===count);
   const choice=matching.find(option=>option.orientation===preferredOrientation)||matching[0];
@@ -60,14 +60,18 @@ function ProductOptions({ product, options, preferredOrientation, retailImage, s
       <p>{descriptions[product.key]||product.description}</p>
       <div className="event-card-action">
         {product.retailCents!=null&&<strong>{price(product.retailCents)}</strong>}
-        <button className="event-store-button" type="button" onClick={()=>start(product.key,choice)}>{product.available?'Personalize':'Preview'} <span aria-hidden="true">↗</span></button>
+        <button className="event-store-button" type="button" onClick={()=>start(product.key,choice)}> {browseOnly?'Preview':'Personalize'} <span aria-hidden="true">↗</span></button>
       </div>
+      {browseOnly&&<p>Available to preview. Ordering opens soon.</p>}
     </div>
   </article>;
 }
 export default function KeepsakesEventShop({ products, children, enabled = true, testMode = true }) {
   const { collection, retail, retailImage, selected, cart:paymentCart, setCart:setPaymentCart } = useKeepsakesPhotos();
   const navigate=useNavigate();
+  const location=useLocation();
+  const requestedKeepsake=new URLSearchParams(location.search).get('keepsake');
+  const openedKeepsake=useRef(null);
   const [catalogue, setCatalogue] = useState(null);
   const [chosen, setChosen] = useState(null);
   const [sourceChoice,setSourceChoice] = useState(null);
@@ -133,6 +137,14 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
     setCheckout(false);
     setEditingBack(false);
   }
+  useEffect(() => {
+    if (!requestedKeepsake || openedKeepsake.current === location.key) return;
+    const matches = options.filter(item => item.count > 0 && item.products.includes(requestedKeepsake));
+    if (!available.some(item => item.key === requestedKeepsake) || !matches.length) return;
+    const best = matches.sort((a,b) => b.count-a.count)[0];
+    openedKeepsake.current = location.key;
+    start(requestedKeepsake,best);
+  },[requestedKeepsake,location.key,options,available]);
   function add(postcard) {
     if (!option || !product || !option.count || selections.length !== option.count || (product.key==='postcard'&&!postcard)) return;
     const item = { product, option, photos: selections, postcard, id: crypto.randomUUID(), collection };
@@ -154,7 +166,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
       const variant=variants.find(row=>row.orientation?.toLowerCase()===option.orientation)
         ||variants.find(row=>!row.orientation)
         ||(product.key==='postcard'||option.orientation==='square'?variants[0]:null);
-      if(!product.available||!variant){
+      if(!(product.available||product.eventAvailable)||!variant){
         setSaveError(`${product.title} is available to preview. Ordering for this design is still being configured.`);
         return;
       }
@@ -195,6 +207,7 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
     {children(item => {
       const matching = options.filter(option => option.products.includes(item.key));
       return matching.length ? <ProductOptions key={source + ':' + reference?.id + ':' + item.key} product={item}
+        browseOnly={!testMode&&item.route==='WHCC'&&!item.eventAvailable}
         preferredOrientation={preferredOrientation} options={matching} retailImage={retailImage} start={start}/> : null;
     },()=>{setCheckout(false);setCartOpen(true);},items.reduce((sum,item)=>sum+(item.postcard?.recipients.length||1),0),enabled&&Boolean(collection)&&catalogue?.collection!==collection)}
     {(product&&option||cartOpen)&&<dialog ref={configuration} className="event-store-dialog" aria-labelledby="event-dialog-title"
@@ -237,7 +250,8 @@ export default function KeepsakesEventShop({ products, children, enabled = true,
           </button>;
         })}
       </div>}
-      {product.key==='postcard'&&editingBack?<KeepsakesSamplePostcard key={option.albumId} sampleId={backSample.id}
+      {!testMode&&product.route==='WHCC'&&!product.eventAvailable?<p>Ordering opens soon.</p>:
+       product.key==='postcard'&&editingBack?<KeepsakesSamplePostcard key={option.albumId} sampleId={backSample.id}
        retailImage={retailImage} onBack={()=>setEditingBack(false)} onAdd={add}/>:
        <button type="button" className="shop-button" disabled={selections.length!==option.count}
         onClick={()=>product.key==='postcard'?setEditingBack(true):add()}>

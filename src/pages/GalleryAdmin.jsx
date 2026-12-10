@@ -54,7 +54,7 @@ export default function GalleryAdmin() {
   useEffect(()=>{
     if(!canWrite||staging)return;
     let active=true;
-    api.get('/keepsakes/catalogue').then(result=>{if(active)setEventLive(result.eventKeepsakesLive===true);}).catch(()=>{});
+    api.get('/keepsakes/catalogue').then(result=>{if(active)setEventLive(result.eventKeepsakesAdmin===true);}).catch(()=>{});
     return()=>{active=false;};
   },[canWrite,staging]);
   const { id } = useParams(),

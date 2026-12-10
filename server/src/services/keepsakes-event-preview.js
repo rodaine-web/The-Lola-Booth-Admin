@@ -19,11 +19,15 @@ export async function previewScope(token) {
   const { assets, albums, session } = await sessionAssets(token);
   const authorized = [];
   for (const albumId of new Set(assets.map(asset => asset.albumId))) {
+    if(process.env.APP_ENV==='production'){
+      const launch=await query('SELECT 1 FROM gallery_albums WHERE id=$1 AND keepsakes_store_live',[albumId]);
+      if(!launch.rowCount)continue;
+    }
     const settings = await keepsakesSettings(albumId);
     if (!settings.enabled) continue;
     const photos = assets.filter(asset => asset.albumId === albumId);
-    const isCrop = asset => settings.brandedMerchandise && asset.kind === 'EXTRACTED_CROP' && asset.merchandise_eligible;
-    const originalSessions = new Set(photos.filter(asset => allowedPhoto(asset) || isCrop(asset)).map(asset => asset.session_id || asset.id));
+    const isCrop=asset=>settings.brandedMerchandise&&asset.kind==='EXTRACTED_CROP'&&asset.merchandise_eligible;
+    const originalSessions = new Set(photos.filter(asset=>allowedPhoto(asset)||isCrop(asset)).map(asset => asset.session_id || asset.id));
     // A standalone composite can be used only when its own session has no authorized raw.
     authorized.push(...photos.filter(asset => allowedPhoto(asset) || isCrop(asset) ||
       (settings.brandedMerchandise && asset.kind === 'COMPOSITE' && asset.merchandise_eligible &&

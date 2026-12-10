@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   fetchGalleryMessage,
+  inspectGalleryMarketingSender,
   submitApprovedGallerySms,
 } from "./gallery-twilio-adapter.js";
 import { query, transaction } from "../db/pool.js";
@@ -165,7 +166,7 @@ async function contacts(albumId) {
     ).rows[0].n,
   };
 }
-async function existingSmsOptOut(phone) {
+export async function existingSmsOptOut(phone) {
   const digits = phone.replace(/\D/g, "").slice(-10);
   return (
     (
@@ -621,6 +622,129 @@ export async function decideGallerySms(albumId, reviewId, decision, user) {
     };
   });
 }
+
+
+const marketingSenderReady = sender =>
+  sender.registration === "VERIFIED" && sender.embeddedLinks && sender.usSmsSenders > 0;
+
+export async function galleryMarketingReleaseReadiness(albumId) {
+  const campaign = (await query(
+    "SELECT c.*,a.event_id FROM gallery_sms_marketing_campaigns c JOIN gallery_albums a ON a.id=c.album_id WHERE c.album_id=$1",
+    [albumId],
+  )).rows[0];
+  if (campaign?.state !== "HELD") throw fail("The campaign must be held before checking release readiness.");
+  const {config} = await settings();
+  const {marketingReleaseRecipients} = await import("./gallery-sms-marketing-review.js");
+  const [sender, recipients, delivered] = await Promise.all([
+    inspectGalleryMarketingSender(),
+    marketingReleaseRecipients(campaign),
+    query("SELECT contact_hash FROM gallery_notification_deliveries WHERE event_id=$1 AND channel='SMS'",[campaign.event_id]),
+  ]);
+  const existing = new Set(delivered.rows.map(row => row.contact_hash));
+  const pending = recipients.filter(row => !existing.has(row.contactHash))
+    .map(row => estimateMessage(campaign.template,row.link,config));
+  const priced = pending.length > 0 && pending.every(row => row.costMicros !== null);
+  const costMicros = priced ? pending.reduce((sum,row) => sum + row.costMicros,0) : null;
+  const totals = (await query(
+    `SELECT COALESCE((SELECT reserved_micros+actual_micros FROM gallery_notification_budgets
+      WHERE month=date_trunc('month',now())::date),0) AS month_spend,
+      COALESCE((SELECT sum(GREATEST(estimated_micros,COALESCE(actual_micros,0)))
+      FROM gallery_notification_deliveries WHERE event_id=$1 AND channel='SMS'),0) AS gallery_spend`,
+    [campaign.event_id],
+  )).rows[0];
+  const liveEnabled = process.env.APP_ENV === "production" &&
+    process.env.GALLERY_MARKETING_SMS_LIVE_ENABLED === "true" &&
+    process.env.TWILIO_SENDER_REGISTRATION_REVIEWED === "true" &&
+    Boolean(process.env.TWILIO_SENDER_REGISTRATION_EVIDENCE);
+  const issues = [];
+  if (!marketingSenderReady(sender)) issues.push("Twilio must verify the service for SMS with links and at least one US SMS sender.");
+  if (!liveEnabled) issues.push("Live marketing SMS is disabled in Railway.");
+  if (!config.enabled) issues.push("Gallery SMS is disabled in Lola Admin.");
+  if (!priced) issues.push("Eligible recipients and documented rates are required.");
+  if (pending.length > config.maxRecipients || pending.some(row => row.segments !== 1 || row.segments > config.maxSegments)) {
+    issues.push("The campaign exceeds the configured recipient or segment limit.");
+  }
+  if (costMicros !== null && (costMicros + Number(totals.month_spend) > config.monthlyBudgetMicros ||
+    costMicros + Number(totals.gallery_spend) > config.galleryLimitMicros)) issues.push("The campaign exceeds the SMS budget.");
+  return {sender, eligible:pending.length, costMicros, liveEnabled, ready:issues.length === 0, issues};
+}
+
+export async function releaseGalleryMarketingSms(albumId, campaignId, user) {
+  return transaction(async () => {
+    const config = (await settings(true)).config;
+    const campaign = (await query(
+      "SELECT * FROM gallery_sms_marketing_campaigns WHERE id=$1 AND album_id=$2 FOR UPDATE",
+      [campaignId, albumId],
+    )).rows[0];
+    if (campaign?.state !== "HELD") throw fail("This campaign is no longer held.");
+    const album = (await query(
+      `SELECT a.event_id FROM gallery_albums a JOIN events e ON e.id=a.event_id AND e.deleted_at IS NULL
+        WHERE a.id=$1 AND a.status IN ('PUBLISHED','DELIVERED')
+        AND (a.expires_at IS NULL OR a.expires_at>now()) FOR UPDATE OF a`,[albumId],
+    )).rows[0];
+    if (!album) throw fail("The gallery must still be active.");
+    if (!config.enabled) throw fail("Gallery SMS is disabled in notification settings.");
+    if (process.env.APP_ENV === "production" && (
+      process.env.GALLERY_MARKETING_SMS_LIVE_ENABLED !== "true" ||
+      process.env.TWILIO_SENDER_REGISTRATION_REVIEWED !== "true" ||
+      !process.env.TWILIO_SENDER_REGISTRATION_EVIDENCE ||
+      !/^MG[0-9a-f]{32}$/i.test(process.env.TWILIO_MESSAGING_SERVICE_SID || "")
+    )) throw fail("Verify and enable the live Twilio sending configuration before release.");
+    if (process.env.APP_ENV === "production") {
+      const sender = await inspectGalleryMarketingSender();
+      if (!marketingSenderReady(sender)) throw fail("The configured Twilio service is not verified for US SMS with links.");
+    }
+    const { marketingReleaseRecipients } = await import("./gallery-sms-marketing-review.js");
+    const recipients = await marketingReleaseRecipients(campaign);
+    const pending = recipients.map(recipient => ({
+      ...recipient,...estimateMessage(campaign.template,recipient.link,config),
+    }));
+    if (!pending.length || pending.length > config.maxRecipients ||
+      pending.some(row => row.costMicros === null || row.segments !== 1 || row.segments > config.maxSegments)) {
+      throw fail("Review current recipient limits, SMS pricing, and eligibility before release.");
+    }
+    const cost = pending.reduce((sum,row) => sum + row.costMicros,0);
+    const b = await budget();
+    const spent = Number((await query(
+      `SELECT COALESCE(sum(GREATEST(estimated_micros,COALESCE(actual_micros,0))),0) AS n
+        FROM gallery_notification_deliveries WHERE event_id=$1 AND channel='SMS'`,[album.event_id],
+    )).rows[0].n);
+    if (spent + cost > config.galleryLimitMicros || b.reserved + b.actual + cost > config.monthlyBudgetMicros) {
+      throw fail("The campaign exceeds the configured SMS budget.");
+    }
+    const publication = (await query(
+      `INSERT INTO gallery_notification_publications(album_id,event_id,published_by)
+        VALUES($1,$2,$3) ON CONFLICT(album_id) DO UPDATE SET album_id=EXCLUDED.album_id RETURNING id`,
+      [albumId,album.event_id,user.id],
+    )).rows[0];
+    let releasedCount = 0;
+    let reserved = 0;
+    for (const row of pending) {
+      const result = await query(
+        `INSERT INTO gallery_notification_deliveries(
+          publication_id,event_id,channel,contact_hash,contact_ciphertext,scopes,status,
+          body_ciphertext,segments,estimated_micros,budget_month,reserved_micros,marketing_campaign_id)
+          VALUES($1,$2,'SMS',$3,$4,$5,'APPROVED',$6,$7,$8,$9,$8,$10)
+          ON CONFLICT(event_id,channel,contact_hash) DO NOTHING`,
+        [publication.id,album.event_id,row.contactHash,encryptSecretJson({recipient:row.mobile}),
+          JSON.stringify([{albumId,personId:row.personId}]),encryptSecretJson({body:row.body}),
+          row.segments,row.costMicros,b.month,campaignId],
+      );
+      releasedCount += result.rowCount;
+      reserved += result.rowCount * row.costMicros;
+    }
+    if (!releasedCount) throw fail("No new eligible deliveries could be released.");
+    await query("UPDATE gallery_notification_budgets SET reserved_micros=reserved_micros+$2 WHERE month=$1",[b.month,reserved]);
+    await query(
+      `UPDATE gallery_sms_marketing_campaigns SET state='RELEASED',released_by=$2,released_at=now(),released_count=$3
+        WHERE id=$1`,[campaignId,user.id,releasedCount],
+    );
+    await event(publication.id,"SMS_MARKETING_RELEASED",{campaignId,releasedCount});
+    await audit("gallery_sms_marketing_released",campaignId,user,{albumId,releasedCount});
+    return {id:campaignId,state:"RELEASED",releasedCount};
+  });
+}
+
 async function stillAuthorized(d) {
   if (
     d.channel === "SMS" &&
@@ -636,6 +760,10 @@ async function stillAuthorized(d) {
     ).rowCount
   )
     return false;
+  if (d.marketing_campaign_id) {
+    const { marketingDeliveryAuthorized } = await import('./gallery-sms-marketing-review.js');
+    return marketingDeliveryAuthorized(d);
+  }
   for (const scope of d.scopes) {
     if (
       !(
@@ -722,7 +850,7 @@ export async function processGalleryNotifications({ limit = 10 } = {}) {
           return { skip: true };
         }
         if (
-          !(
+          !row.marketing_campaign_id && !(
             await query(
               "SELECT 1 FROM gallery_phone_access WHERE delivery_id=$1 AND revoked_at IS NULL AND expires_at>now()",
               [row.id],
@@ -750,7 +878,7 @@ export async function processGalleryNotifications({ limit = 10 } = {}) {
         const result = await submitApprovedGallerySms({
           to: decryptSecretJson(d.contact_ciphertext).recipient,
           body: decryptSecretJson(d.body_ciphertext).body,
-        });
+        }, process.env, {marketing:Boolean(d.marketing_campaign_id)});
         await transaction(async () => {
           await query(
             "UPDATE gallery_notification_deliveries SET status=$2,provider_sid=$3,submitted_at=now(),updated_at=now() WHERE id=$1",

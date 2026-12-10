@@ -36,6 +36,19 @@ export async function availabilityCalendar(lead) {
     ORDER BY e.event_date,e.start_time,e.id`, [lead.event_date, lead.converted_event_id || null])).rows;
   return {events, revision: crypto.createHash('sha256').update(JSON.stringify(events)).digest('hex')};
 }
+async function proposalPreparation(lead) {
+  const { WEBSITE_PROPOSAL_JOB } = await import('./website-proposal-handoff-service.js');
+  const job = (await query(`SELECT id,status FROM automation_jobs
+    WHERE job_type=$1 AND related_entity_type='lead' AND related_entity_id=$2
+    AND payload->>'approvalFingerprint'=$3 ORDER BY created_at DESC LIMIT 1`,
+    [WEBSITE_PROPOSAL_JOB,lead.id,lead.availability_fingerprint])).rows[0];
+  const reviewKeys = [`lead-quote-review:${lead.id}:${lead.availability_fingerprint}`];
+  if (job?.status === 'FAILED') reviewKeys.push(`website-proposal-review:${job.id}`);
+  const task = (await query('SELECT id,description FROM tasks WHERE lead_id=$1 AND deleted_at IS NULL AND lifecycle_key=ANY($2::text[])',
+    [lead.id,reviewKeys])).rows[0];
+  return task ? {status:'REVIEW_REQUIRED',taskId:task.id,reason:task.description} : {status:job?.status ?? 'MANUAL'};
+}
+
 export async function previewLeadAvailability(id) {
   const lead=(await query('SELECT * FROM leads WHERE id=$1 AND deleted_at IS NULL',[id])).rows[0];
   if (!lead) throw new AppError('Lead not found.',404,'NOT_FOUND');
@@ -45,8 +58,10 @@ export async function previewLeadAvailability(id) {
   const calendar=await availabilityCalendar(lead);
   const existingClient=!lead.converted_client_id && lead.email ? (await query("SELECT id,name FROM clients WHERE lower(email)=lower($1) AND deleted_at IS NULL ORDER BY created_at LIMIT 1",[lead.email])).rows[0] : null;
   const confirmer=lead.availability_confirmed_by ? (await query('SELECT name FROM users WHERE id=$1',[lead.availability_confirmed_by])).rows[0]?.name : null;
-  return {fingerprint:leadRequestFingerprint(lead),calendar,custom,review,existingClient,confirmed:hasCurrentAvailability(lead),confirmedAt:lead.availability_confirmed_at,confirmedBy:confirmer,
-    automationEnabled:process.env.BOOKING_WEBSITE_PROPOSAL_ENABLED==='true'};
+  const confirmed=hasCurrentAvailability(lead);
+  const preparation=confirmed&&!custom ? await proposalPreparation(lead) : null;
+  return {fingerprint:leadRequestFingerprint(lead),calendar,custom,review,existingClient,confirmed,
+    confirmedAt:lead.availability_confirmed_at,confirmedBy:confirmer,preparation};
 }
 export async function confirmLeadAvailability(id, {fingerprint,calendarRevision,confirmed,clientId}, user) {
   if (typeof confirmed !== 'boolean') throw new AppError('Choose whether availability is confirmed.',422,'VALIDATION_ERROR');

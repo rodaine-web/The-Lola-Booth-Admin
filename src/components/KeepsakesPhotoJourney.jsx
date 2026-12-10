@@ -1,4 +1,3 @@
-import GalleryBookOffers from './GalleryBookOffers.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {Link,useLocation,useNavigate} from 'react-router-dom';
 import {ArrowLeft,ArrowRight,Link as LinkIcon,Mail,Phone,LockKeyhole,Heart,Download,Share2} from 'lucide-react';
@@ -45,10 +44,6 @@ export function Memories({journeyBase='/shop',onShop}){
  const photos=album?.photos||[];
  const current=photos.findIndex(photo=>photo.id===photoId);
  const position=current<0?0:current, asset=photos[position];
- function openBoundProduct(kind){
-  if(onShop)onShop(photos.map(photo=>photo.id),kind);
-  else navigate('/shop/products/photo-book?kind='+kind);
- }
  function toggleFavorite(id){setFavorites(ids=>ids.includes(id)?ids.filter(value=>value!==id):[...ids,id]);}
  function move(offset){if(photos.length)setPhotoId(photos[(position+offset+photos.length)%photos.length].id);}
  function order(){if(!asset)return;setSelected([asset.id]);if(onShop)onShop([asset.id]);else navigate('/shop/collection');}
@@ -78,7 +73,6 @@ export function Memories({journeyBase='/shop',onShop}){
   <span>Private event gallery</span>
   <h1>{album.title}</h1>
   <p>{[date(album),`${photos.length} ${photos.length===1?'photo':'photos'}`].filter(Boolean).join(' · ')}</p>
-  <GalleryBookOffers onOrder={openBoundProduct}/>
   <div className="shop-filter"><button aria-pressed={!onlyFavorites} onClick={()=>setOnlyFavorites(false)}>All photos</button><button aria-pressed={onlyFavorites} onClick={()=>setOnlyFavorites(true)}>Favorites</button></div>
   <div className="shop-memory-grid">{photos.filter(photo=>!onlyFavorites||favorites.includes(photo.id)).map(photo=><article key={photo.id}>
     <button className="shop-photo-select" aria-label={`Open ${photo.label}`} onClick={()=>setPhotoId(photo.id)}><GuestPhoto asset={photo} alt={photo.label}/></button>
@@ -114,8 +108,8 @@ export function Memories({journeyBase='/shop',onShop}){
 }
 
 export function TransferPhotos({target='SHOP',destination='/shop/collection'}){
- const {accept,setSelected}=useKeepsakesPhotos(),navigate=useNavigate(),[transfer]=useState(()=>new URLSearchParams(window.location.hash.slice(1))),code=transfer.get('code'),kind=transfer.get('kind'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const {accept,setSelected}=useKeepsakesPhotos(),navigate=useNavigate(),[transfer]=useState(()=>new URLSearchParams(window.location.hash.slice(1))),code=transfer.get('code'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{window.history.replaceState(null,'',window.location.pathname);},[]);
- async function open(){setBusy(true);try{const data=await photoRequest('handoff/redeem',{code,target});accept(data.token);setSelected(data.selected);navigate(target==='SHOP'&&['BOOK','ALBUM'].includes(kind)?'/shop/products/photo-book?kind='+kind:destination,{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function open(){setBusy(true);try{const data=await photoRequest('handoff/redeem',{code,target});accept(data.token);setSelected(data.selected);const item=transfer.get('keepsake');const next=target==='SHOP'&&['postcard','metal-print','premium-acrylic'].includes(item)?destination+'?keepsake='+encodeURIComponent(item):destination;navigate(next,{replace:true});}catch(e){setError(e.message);}finally{setBusy(false);}}
  return <section className="shop-banner shop-information"><h1>Your photos, ready for keepsakes</h1><p>Continue with the photographs you selected. This transfer expires in two minutes and can be opened once.</p>{error?<p role="alert">{error}</p>:<button className="shop-button" onClick={open} disabled={busy||!code}>{busy?'Opening…':'Continue with my photos'}</button>}</section>;
 }

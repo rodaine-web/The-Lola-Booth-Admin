@@ -21,3 +21,30 @@
 .customer-gallery.lola-full-gallery .customer-photo-grid .photo-open video{width:100%;height:100%;object-fit:contain}
 .customer-gallery.lola-full-gallery .photo-open{aspect-ratio:4/3;background:#eee5d8}
 @media(max-width:740px){.lola-full-gallery-header{align-items:flex-start;flex-wrap:wrap}.customer-gallery.lola-full-gallery .customer-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Private Halloween Ball keepsake landing page */
+body:has(.halloween-keepsake-landing) :is(.lola-site-header,.lola-site-footer,.lola-plan-event){display:none}
+.customer-gallery.halloween-keepsake-landing{max-width:none;min-height:100svh;margin:0;padding:0 0 36px;background:#fbf6ed;color:#30162a}
+.halloween-keepsake-hero{max-width:800px;margin:0 auto}
+.halloween-keepsake-header,.halloween-keepsake-intro,.halloween-keepsake-actions,.halloween-keepsake-products{padding-inline:clamp(16px,4vw,38px)}
+.halloween-keepsake-header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:20px}
+.halloween-keepsake-header span:last-child{display:inline-flex;align-items:center;gap:5px;font-size:clamp(11px,3vw,15px);white-space:nowrap}
+.halloween-keepsake-brand{font:600 clamp(17px,4vw,24px)/1.15 Georgia,serif;letter-spacing:-.025em}
+.halloween-keepsake-brand::after{content:"";display:block;width:35px;height:2px;margin-top:7px;background:#9b713f}
+.halloween-keepsake-intro{padding-top:21px;padding-bottom:17px}
+.halloween-keepsake-intro h1,.halloween-keepsake-products h2{font:italic 500 clamp(36px,8vw,68px)/1 Georgia,serif;letter-spacing:-.055em;margin:0;color:inherit}
+.halloween-keepsake-intro p{font-size:clamp(15px,3.5vw,20px);line-height:1.4;margin:9px 0 0;max-width:40ch}
+.halloween-keepsake-photo{display:block;width:100%;padding:0 clamp(22px,9vw,80px);border:0;background:linear-gradient(transparent 2%,#39172e 2% 98%,transparent 98%);cursor:zoom-in}
+.halloween-keepsake-photo img{display:block;width:100%;height:clamp(185px,52vw,380px);object-fit:contain;background:#261320;border:5px solid #fff8ed;box-shadow:0 4px 12px #27152335}
+.halloween-keepsake-actions{display:grid;justify-items:center;gap:5px;margin-top:15px}
+.halloween-keepsake-cta{width:100%;min-height:50px;border:1px solid #39152e;border-radius:9px;background:#39152e;color:#fff8ee;font-family:inherit;line-height:1.2;cursor:pointer;font-size:clamp(16px,4vw,20px);font-weight:700;padding:12px}
+.halloween-keepsake-download{display:inline-grid;place-items:center;min-height:44px;border:0;background:none;color:#30162a;text-decoration:underline;text-underline-offset:4px;cursor:pointer;font-size:15px}
+.halloween-keepsake-products{margin-top:17px}
+.halloween-keepsake-products h2{font-size:clamp(26px,6vw,43px);margin-bottom:12px}
+.halloween-keepsake-products>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.halloween-keepsake-products button{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;padding:0 0 10px;border:1px solid #decfc0;border-radius:10px;overflow:hidden;background:#fffaf3;color:inherit;text-align:center;cursor:pointer}
+.halloween-keepsake-products img{display:block;width:100%;aspect-ratio:1;object-fit:cover}
+.halloween-keepsake-products strong,.halloween-keepsake-products span{padding-inline:4px;font-size:clamp(11px,3vw,16px);line-height:1.25}
+.halloween-keepsake-hero button:focus-visible,.halloween-keepsake-hero a:focus-visible{outline:3px solid #956018;outline-offset:3px}
+.halloween-keepsake-hero button:disabled{cursor:wait;opacity:.75}
+.halloween-keepsake-hero button:hover:not(:disabled){filter:brightness(.96)}

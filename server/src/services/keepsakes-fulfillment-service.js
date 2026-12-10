@@ -46,8 +46,9 @@ async function savedArtwork(f,item){
  await query('UPDATE keepsakes_fulfillments SET artwork=$2,updated_at=now() WHERE id=$1',[f.id,JSON.stringify(artwork)]);return artwork;
 }
 function supplierUrl(f,art,index=0){
- const origin=process.env.KEEPSAKES_ARTWORK_ORIGIN||process.env.PUBLIC_BASE_URL;
- if(!origin?.startsWith('https://'))throw fail('A public HTTPS staging artwork endpoint is required.');
+ const origin=f.provider==='WHCC'&&keepsakesMode()==='LIVE'?'https://api.thelolabooth.com':
+  process.env.KEEPSAKES_ARTWORK_ORIGIN||process.env.PUBLIC_BASE_URL;
+ if(!origin?.startsWith('https://'))throw fail('A public HTTPS artwork endpoint is required.');
  const url=new URL(origin);
  const allowed=keepsakesMode()==='LIVE'?url.hostname==='api.thelolabooth.com':/^(stagingapi\.thelolabooth\.com|[a-z0-9-]+\.up\.railway\.app)$/.test(url.hostname);
  if(!allowed||url.username||url.password||url.port)throw fail('Use the API artwork origin for this environment.');
@@ -65,7 +66,7 @@ async function fulfillWhccPrint(f,order,item,contact){
   await query('UPDATE keepsakes_fulfillments SET whcc_configured_product_id=$2 WHERE id=$1',[f.id,configuredId]);
  }
  const address=whccPrintAddress(item.shippingAddress||contact.shippingAddress);
- const {payload,shippingCents}=await prepareWhccPrintSubmission(configuredId,item.units,address);
+ const {payload,shippingCents}=await prepareWhccPrintSubmission(configuredId,item.units,address,{productKey:item.product.key});
  if(shippingCents>item.shippingCents)throw fail('WHCC shipping increased after checkout. Review before fulfillment.');
  await query('UPDATE keepsakes_fulfillments SET whcc_dispatch_started_at=now() WHERE id=$1',[f.id]);
  const id=await submitWhccPrint(payload,reference);
@@ -216,7 +217,7 @@ export async function queueKeepsakesNotification(orderId,milestone='CONFIRMATION
  const tracking=(await query('SELECT tracking FROM keepsakes_fulfillments WHERE order_id=$1',[orderId])).rows.flatMap(r=>r.tracking||[]);
  const seen=new Set(),details=tracking.filter(t=>{if(!t.trackingNumber||seen.has(t.trackingNumber))return false;seen.add(t.trackingNumber);return true;}).map(t=>`${t.carrier}: ${t.trackingNumber}${t.trackingUrl?' · '+t.trackingUrl:''}`).join('\n');
  const subject=milestone==='CONFIRMATION'?'Your Lola Keepsakes order confirmation':milestone==='SHIPPED'?'Your Lola Keepsakes order has shipped':milestone==='DELIVERED'?'Your Lola Keepsakes order has been delivered':'Your Lola Keepsakes order update';
- const intro=milestone==='CONFIRMATION'?'Thank you! We received your payment and your keepsakes order.':milestone==='SHIPPED'?'Your in-house keepsakes are on their way. Other items in this order are processed separately. Track this shipment below.':milestone==='DELIVERED'?'Delivery has been confirmed for your in-house keepsakes. Other items in this order have their own progress and delivery updates.':`Your order status is ${order.status.toLowerCase().replaceAll('_',' ')}.`;
+ const intro=milestone==='CONFIRMATION'?'Thank you! We received your payment and your keepsakes order.':milestone==='SHIPPED'?'The keepsakes listed below are on their way. Use the tracking link to follow this shipment.':milestone==='DELIVERED'?'The keepsakes listed below have been delivered.':`Your order status is ${order.status.toLowerCase().replaceAll('_',' ')}.`;
  const body=`${intro}\n\nOrder ${reference}\n${items}\n\nProducts: ${money(order.subtotal_cents)}${order.snapshot.discount?'\nDiscount ('+order.snapshot.discount.code+'): −'+money(order.snapshot.discount.cents):''}\nShipping: ${money(order.shipping_cents)}\nTax: ${money(order.tax_cents)}\nTotal: ${money(order.total_cents)}\n${milestone==='CONFIRMATION'?'':`\n${details}\n`}\nView your order: ${url}\n\n${order.mode==='TEST'?'Sandbox test order. No live payment or physical shipment.':''}`;
  const htmlBody=`${intro}\n\nOrder ${reference}\n${items}\n\nProducts: ${money(order.subtotal_cents)}${order.snapshot.discount?'\nDiscount ('+order.snapshot.discount.code+'): −'+money(order.snapshot.discount.cents):''}\nShipping: ${money(order.shipping_cents)}\nTax: ${money(order.tax_cents)}\nTotal: ${money(order.total_cents)}\n\nUse the links below to view your order or track its progress.\n\n${order.mode==='TEST'?'Sandbox test order. No live payment or physical shipment.':''}`;
  const communication=(await query(`INSERT INTO communications(type,channel,direction,subject,recipient,rendered_body,rendered_html,message_summary,status,send_mode,idempotency_key,trigger_key)
@@ -225,9 +226,39 @@ export async function queueKeepsakesNotification(orderId,milestone='CONFIRMATION
  if(['DRAFT','FAILED'].includes(communication.status))return (await sendCommunication(communication.id)).communication;
  return communication;
 }
+async function notifyDigitalEditingTeam(){
+ if(keepsakesMode()!=='LIVE'||process.env.PRODUCTION_EMAIL_ENABLED!=='true')return;
+ const recipient='info@thelolabooth.com';
+ const {rows}=await query(`SELECT o.id, array_agg(o.snapshot->'items'->f.item_index->'product'->>'title' ORDER BY f.item_index) AS titles
+  FROM keepsakes_orders o JOIN keepsakes_fulfillments f ON f.order_id=o.id
+  LEFT JOIN communications c ON c.idempotency_key='keepsakes:'||o.id::text||':EDITING_TEAM'
+  WHERE o.mode='LIVE' AND o.paid_at IS NOT NULL AND o.refunded_cents=0
+   AND o.status NOT IN('CANCELLED','REFUND_PENDING','REFUNDED','REQUIRES_REVIEW')
+   AND f.provider='DIGITAL_EDIT' AND f.status='EDITING'
+   AND (c.id IS NULL OR (c.status IN ('DRAFT','FAILED') AND c.failure_code IS DISTINCT FROM 'DELIVERY_OUTCOME_UNKNOWN'))
+  GROUP BY o.id ORDER BY o.paid_at LIMIT 10`);
+ for(const order of rows){
+  const reference=order.id.slice(0,8).toUpperCase();
+  const subject=`Digital keepsake ready for editing · #${reference}`;
+  const body=`Payment was received for order #${reference}.\n\n${order.titles.join('\n')}\n\nOpen the order in Production Admin to download the selected sources and upload the finished edits.`;
+  const url=`https://admin.thelolabooth.com/sales/keepsakes?tab=orders&order=${order.id}`;
+  try{
+   const {rows:[message]}=await query(`INSERT INTO communications(type,channel,direction,subject,recipient,rendered_body,rendered_html,message_summary,status,send_mode,idempotency_key,trigger_key)
+    VALUES('EMAIL','EMAIL','OUTBOUND',$1,$2,$3,$4,$3,'DRAFT','SEND_NOW',$5,'KEEPSAKES_TRANSACTIONAL')
+    ON CONFLICT(idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key
+    RETURNING id,status,failure_code`,[subject,recipient,body,brandedEmailHtml(body,{ctaLabel:'Open editing order',ctaUrl:url,hideCopyLinks:true}),`keepsakes:${order.id}:EDITING_TEAM`]);
+   if(['DRAFT','FAILED'].includes(message.status)&&message.failure_code!=='DELIVERY_OUTCOME_UNKNOWN')await sendCommunication(message.id);
+  }catch(error){
+   await query("INSERT INTO keepsakes_events(order_id,action,provider_event_id,details) VALUES($1,'notification_requires_review',$2,$3) ON CONFLICT DO NOTHING",
+    [order.id,`notification-review:${order.id}:EDITING_TEAM`,JSON.stringify({code:error.code||'NOTIFICATION_ERROR'})]);
+  }
+ }
+}
+
 export async function processKeepsakesNotifications(){
  if(!keepsakesEnabled()||process.env.KEEPSAKES_FULFILLMENT_ENABLED!=='true'||(keepsakesMode()==='TEST'?!process.env.KEEPSAKES_TEST_EMAIL_ALLOWLIST:process.env.KEEPSAKES_LIVE_EMAILS_ENABLED!=='true'))return [];
  if(!(await query("SELECT to_regclass('keepsakes_orders') table_name")).rows[0].table_name)return [];
+ await notifyDigitalEditingTeam();
  // Catch up paid orders that predate milestone support; derive physical states
  // from actual fulfillment jobs, rather than guessing from an order label.
  for(const order of (await query(`SELECT id FROM keepsakes_orders WHERE mode='${keepsakesMode()}' AND paid_at IS NOT NULL AND (refunded_cents=0 OR (item_refunds_managed AND refunded_cents<total_cents)) AND status NOT IN('CANCELLED','REFUND_PENDING','REFUNDED') AND NOT EXISTS(SELECT 1 FROM keepsakes_order_milestones m WHERE m.order_id=keepsakes_orders.id AND m.kind='CONFIRMATION') ORDER BY created_at LIMIT 100`)).rows)await syncKeepsakesOrder(order.id);
@@ -255,8 +286,8 @@ export async function queueKeepsakesItemNotifications(){
  const order=(await query('SELECT * FROM keepsakes_orders WHERE id=$1',[f.order_id])).rows[0],item=order.snapshot.items[(await query('SELECT item_index FROM keepsakes_fulfillments WHERE id=$1',[f.id])).rows[0].item_index];
  const contact=decryptSecretJson(order.contact_ciphertext);if(!keepsakesEmailAllowed(contact.email,order.mode))continue;
  const url=`${(process.env.GALLERY_PUBLIC_ORIGIN||process.env.CLIENT_ORIGIN).replace(/\/$/,'')}/keepsakes/orders/${contact.statusToken}`;
- const title=kind==='DIGITAL_READY'?'Your edited Lola Keepsakes images are ready':kind==='INTEGRATION_DELIVERED'?'Your Lola Keepsakes provider item has been delivered':'Your Lola Keepsakes item is being fulfilled';
- const body=`${kind==='DIGITAL_READY'?'Your images are ready to download as JPEG files.':kind==='INTEGRATION_DELIVERED'?'Delivery is confirmed for this item.':'This item has been accepted by its fulfillment provider.'}\n\n${item.product.title}\nOrder ${order.id.slice(0,8).toUpperCase()}\n\nOther items in your order are processed separately.\n\n${order.mode==='TEST'?'Sandbox test order.':''}`;
+ const title=kind==='DIGITAL_READY'?'Your edited Lola Keepsakes images are ready':kind==='INTEGRATION_DELIVERED'?'Your Lola Keepsakes item has been delivered':'Your Lola Keepsakes item is being prepared';
+ const body=`${kind==='DIGITAL_READY'?'Your images are ready to download as JPEG files.':kind==='INTEGRATION_DELIVERED'?'Delivery is confirmed for this item.':'We’re preparing this keepsake for you.'}\n\n${item.product.title}\nOrder ${order.id.slice(0,8).toUpperCase()}\n\nView your order for the latest updates.\n\n${order.mode==='TEST'?'Sandbox test order.':''}`;
  const communication=(await query(`INSERT INTO communications(type,channel,direction,subject,recipient,rendered_body,rendered_html,message_summary,status,send_mode,idempotency_key,trigger_key) VALUES('EMAIL','EMAIL','OUTBOUND',$1,$2,$3,$4,$3,'DRAFT','SEND_NOW',$5,'KEEPSAKES_TRANSACTIONAL') ON CONFLICT(idempotency_key) WHERE idempotency_key IS NOT NULL DO UPDATE SET idempotency_key=EXCLUDED.idempotency_key RETURNING id,status,failure_code`,[title,contact.email,body+'\n'+url,brandedEmailHtml(body,{ctaLabel:kind==='DIGITAL_READY'?'Download my images':'View item progress',ctaUrl:url+(kind==='DIGITAL_READY'?'#digital':'#tracking'),hideCopyLinks:true}),`keepsakes:${order.id}:item:${f.id}:${kind}`])).rows[0];
  if(['DRAFT','FAILED'].includes(communication.status)&&communication.failure_code!=='DELIVERY_OUTCOME_UNKNOWN')await sendCommunication(communication.id);
  const fresh=(await query('SELECT status,failure_code FROM communications WHERE id=$1',[communication.id])).rows[0];if(['DRAFT','FAILED'].includes(fresh.status)&&fresh.failure_code!=='DELIVERY_OUTCOME_UNKNOWN')continue;

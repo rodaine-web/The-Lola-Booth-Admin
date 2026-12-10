@@ -1,3 +1,4 @@
+import {digitalEditSourceAllowed,manualUnbrandedEditAllowed} from '../../../shared/keepsakes-photo-access.js';
 import {keepsakesDropboxSources} from "./keepsakes-dropbox-sources.js";
 import {keepsakesEnabled,keepsakesDiscoveryEnabled,eventKeepsakesEnabled,eventKeepsakesLiveEnabled,keepsakesMode,keepsakesProviderAllowed} from '../../../shared/keepsakes-environment.js';
 import {resolveKeepsakesDiscount} from './keepsakes-discount-service.js';
@@ -51,7 +52,8 @@ export async function keepsakesScope(type,token){
   return {albumId:assets[0]?.albumId,scopeHash:keepsakesHash(`session:${token}`),session,settingsByAlbum,
    assets:assets.map(a=>{const settings=settingsByAlbum.get(a.albumId);return {...a,
     allowedProductIds:settings.enabled?settings.productIds:[],
-    digital_eligible:settings.enabled&&a.merchandise_eligible&&((['ORIGINAL','PROCESSED'].includes(a.kind)&&!a.branded)||(a.kind==='BRANDED_STRIP'&&a.branded)),
+    digital_eligible:digitalEditSourceAllowed(a,settings),
+    manualUnbrandedEdit:manualUnbrandedEditAllowed(a,settings),
     merchandise_eligible:settings.enabled&&a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)};})};
  }
  const resolved=type==='photo'?await resolvePhotoLink(token):{grant:await resolveGalleryToken(type==='p'?'PERSON':type==='a'?'ALBUM':'INVALID',token)};
@@ -71,13 +73,13 @@ export async function keepsakesScope(type,token){
 }
 export async function keepsakesSettings(albumId){
  const row=(await query('SELECT * FROM keepsakes_gallery_settings WHERE album_id=$1',[albumId])).rows[0];
- return {enabled:row?.enabled||false,brandedMerchandise:row?.branded_merchandise||false,originalSales:row?.original_sales||false,productIds:row?.product_ids||[],returnAddress:row?.return_address||null};
+ return {enabled:row?.enabled||false,brandedMerchandise:row?.branded_merchandise||false,originalSales:row?.original_sales||false,manualUnbrandedEdits:row?.manual_unbranded_edits===true,productIds:row?.product_ids||[],returnAddress:row?.return_address||null};
 }
 export async function availableProducts(scope){
  const settings=scope.settingsByAlbum?{enabled:[...scope.settingsByAlbum.values()].some(s=>s.enabled),originalSales:true,brandedMerchandise:true,productIds:[...new Set([...scope.settingsByAlbum.values()].flatMap(s=>s.enabled?s.productIds:[]))]}:await keepsakesSettings(scope.albumId);
  if(!settings.enabled)return {settings,products:[]};
  const products=(await query('SELECT * FROM keepsakes_products WHERE active AND verified AND retired_at IS NULL AND id=ANY($1::uuid[]) ORDER BY title',[settings.productIds])).rows;
- return {settings,products:products.filter(p=>keepsakesProviderAllowed(p.provider)).filter(p=>p.provider==='DIGITAL_EDIT'?scope.assets.some(a=>a.digital_eligible):p.provider==='DIGITAL'?settings.originalSales&&scope.assets.some(a=>a.digital_eligible&&!a.included):scope.assets.some(a=>a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)))};
+ return {settings,products:products.filter(p=>keepsakesProviderAllowed(p.provider)).filter(p=>p.provider==='DIGITAL_EDIT'?scope.assets.some(a=>a.digital_eligible||p.catalogue_key==='edited-photo'&&a.manualUnbrandedEdit):p.provider==='DIGITAL'?settings.originalSales&&scope.assets.some(a=>a.digital_eligible&&!a.included):scope.assets.some(a=>a.merchandise_eligible&&(!a.branded||settings.brandedMerchandise)))};
 }
 export async function keepsakesView(type,token){
  const scope=await keepsakesScope(type,token),{settings,products}=await availableProducts(scope);
@@ -131,7 +133,8 @@ export async function quoteKeepsakes(type,token,input){
   }else if(product.provider==='DIGITAL_EDIT'){
    const {photoSourceForProduct}=await import('../../../shared/keepsakes-photo-access.js');
    const core=keepsakesCoreProduct(product.catalogue_key),required=core&&photoSourceForProduct(core,assets.map(a=>({...a,sessionId:a.session_id})),assets[0]?.id);
-   if(!required?.asset||assets.some(a=>!a.digital_eligible)||item.quantity!==1||assets.length!==(core.source==='PHOTO_AND_STRIP'?2:1))throw new AppError(required?.reason||'Suitable original editing sources are required.',422,'KEEPSAKES_EDIT_SOURCE');
+   if(!required?.asset||(assets.some(a=>!a.digital_eligible)&&!required.manualOriginalMatch)||item.quantity!==1||assets.length!==(core.source==='PHOTO_AND_STRIP'?2:1))throw new AppError(required?.reason||'Suitable original editing sources are required.',422,'KEEPSAKES_EDIT_SOURCE');
+   if(required.manualOriginalMatch)item.manualOriginalMatch=true;
    if(!product.operational_config?.editingReady)throw new AppError('This editing service is being prepared.',409,'KEEPSAKES_EDIT_NOT_READY');
    for(const a of assets)await verifiedGalleryBytes(a);
   }else if(product.provider==='DIGITAL'){
@@ -164,7 +167,7 @@ export async function quoteKeepsakes(type,token,input){
     Math.min(size.widthPx,size.heightPx)!==4*size.dpi||Math.max(size.widthPx,size.heightPx)!==6*size.dpi)
     throw new AppError('An approved 4×6 WHCC print specification and shipping reference are required.',409,'WHCC_MAPPING_REQUIRED');
    const address=whccPrintAddress(item.shippingAddress||cart.shippingAddress);
-   const {shippingCents}=await prepareWhccPrintSubmission(configuredId,units,address);
+   const {shippingCents}=await prepareWhccPrintSubmission(configuredId,units,address,{productKey:product.catalogue_key});
    item.shippingCents=shippingCents;
    shipping+=shippingCents;
   }

@@ -1,0 +1,33 @@
+{
+  "date": "2026-11-28",
+  "status": "DRAFT_PENDING_OWNER_APPROVAL",
+  "productionBaseline": "afdada519321e96afa755cacb25a170de7a41da4",
+  "qualifiedSource": "99d7d2d20f666a1cb8a9cd597b6ccfd0e4378ca8",
+  "selectedFiles": 231,
+  "preserved": [
+    "vercel.json",
+    "production credentials/origins/domains",
+    "existing migration 086 and postcard report resend/Excel fixes",
+    "production-only release scripts and documents",
+    "existing Gallery publication and access rules"
+  ],
+  "initialPurchasableScope": "Five in-house products after live shipping qualification and explicit Gallery commerce setup",
+  "digitalScope": "Three paid editing products prepared; remain unavailable until genuine source associations are reviewed",
+  "digitalTaxCodeOwnerConfirmed": "txcd_20051002",
+  "deferred": [
+    "WHCC",
+    "Gelato",
+    "Keepsakes Lob postcards",
+    "SMS",
+    "event photo campaigns"
+  ],
+  "mutationsExecuted": false,
+  "requiresBeforeActivation": [
+    "Shippo live token on production API and worker",
+    "Full CI success",
+    "Explicit approval of this release and the reviewed already-published Galleries for commerce",
+    "Migrations 094\u2013105 and release setup applied",
+    "Owner live purchase/receipt/refund check"
+  ],
+  "rollback": "Pause new checkout; preserve existing order/refund processing and all history. Do not delete records or narrow the TEST/LIVE constraint."
+}

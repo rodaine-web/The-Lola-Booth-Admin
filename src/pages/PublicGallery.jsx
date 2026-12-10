@@ -1,5 +1,5 @@
-import GalleryBookOffers from '../components/GalleryBookOffers.jsx';
 import {PublicSiteLayout} from '../components/PublicSiteChrome.jsx';
+import {approvedKeepsakeAsset} from '../../shared/keepsakes-product-assets.js';
 import {lolaOrigins} from '../../shared/keepsakes-host.js';
 import {photoRequest} from '../contexts/KeepsakesPhotos.jsx';
 import { useEffect, useRef, useState } from "react";
@@ -20,6 +20,12 @@ import { formatDateOnly } from "../utils/display.js";
 import "../styles/keepsakes-gallery.css";
 import ProductPreview, {canPreviewKeepsake} from "../components/KeepsakesProductPreview.jsx";
 const API = import.meta.env.VITE_API_URL || "/api";
+const halloweenProducts = [
+  {key:'postcard', label:'Postcard', image:'postcard-lifestyle', matches:/postcard/i},
+  {key:'metal-print', label:'Metal Print', image:'frame-metal', matches:/metal.*print/i},
+  {key:'premium-acrylic', label:'Acrylic Block', image:'uv-acrylic-color', matches:/premium.*acrylic/i},
+];
+const dollars = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'});
 const mediaUrl = (url) => `${API.replace(/\/api$/, "")}${url}`;
 async function request(path, options) {
   const r = await fetch(`${API}/gallery${path}`, options),
@@ -31,10 +37,11 @@ async function request(path, options) {
     );
   return data;
 }
-export default function PublicGallery() {return <PublicSiteLayout><PublicGalleryContent/></PublicSiteLayout>;}
-function PublicGalleryContent() {
-  const { type, token } = useParams(),
-    navigate = useNavigate();
+export default function PublicGallery({accessType} = {}) {return <PublicSiteLayout><PublicGalleryContent accessType={accessType}/></PublicSiteLayout>;}
+function PublicGalleryContent({accessType}) {
+  const { type: routeType, token } = useParams();
+  const type = accessType ?? routeType;
+  const navigate = useNavigate();
   const [data, setData] = useState(null),
     [code, setCode] = useState(""),
     [error, setError] = useState(""),
@@ -43,12 +50,6 @@ function PublicGalleryContent() {
     [favorites, setFavorites] = useState(new Set());
   const [keepsakesView, setKeepsakesView] = useState(null), [photoNotice, setPhotoNotice] = useState(""), [openingShop, setOpeningShop] = useState(false);
   const [favoritesOnly,setFavoritesOnly]=useState(false);
-  const [bookAccess,setBookAccess]=useState(null),[bookCode,setBookCode]=useState(''),[bookError,setBookError]=useState(''),[bookBusy,setBookBusy]=useState(false);
-  const bookDialog=useRef(null);
-  useEffect(()=>{
-    const dialog=bookDialog.current;
-    if(bookAccess&&dialog&&!dialog.open)dialog.showModal();
-  },[bookAccess]);
   const production = import.meta.env.VITE_APP_ENV === "production";
   useEffect(() => {
     const controller = new AbortController();
@@ -237,42 +238,29 @@ function PublicGalleryContent() {
   const selectedAsset = keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === selected?.id);
   const keepsakesProducts = (keepsakesView?.products || []).filter(product => product.available === true && product.verified !== false && canPreviewKeepsake(product)
     && selectedAsset && (product.provider === 'DIGITAL' ? selectedAsset.digitalEligible && !selectedAsset.included : selectedAsset.merchandiseEligible));
-  async function galleryBookRequest(kind,challenge){
-    setBookBusy(true);setBookError('');
-    try{
-      const response=await fetch(`${API}/keepsakes/books/gallery-access${challenge?'/verify':''}`,{
-        method:'POST',credentials:'include',referrerPolicy:'no-referrer',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({token,kind,...(challenge?{challenge,code:bookCode}:{})}),
-      });
-      const result=await response.json();
-      if(!response.ok)throw Error(result.error?.message||'The gallery verification could not be completed.');
-      if(result.code){
-        const {shop}=lolaOrigins(import.meta.env.VITE_APP_ENV);
-        window.location.assign(shop+'/shop/transfer#code='+encodeURIComponent(result.code)+'&kind='+kind);
-      }else{setBookCode('');setBookAccess({kind,challenge:result.challenge});}
-    }catch(error){setBookError(error.message);}
-    finally{setBookBusy(false);}
-  }
-  function openGalleryBook(kind){
-    setBookCode('');setBookAccess({kind});
-    galleryBookRequest(kind);
-  }
-  function closeBookAccess(){
-    if(bookBusy)return;
-    bookDialog.current?.close();
-    setBookAccess(null);setBookError('');setBookCode('');
-  }
-  async function openCoreShop() {
+  const shortPhoto = type === "p" && data.media.length === 1 ? data.media[0] : null;
+  const shopAssetFor = photo => photo && photo.mediaType !== 'VIDEO'
+    ? keepsakesView?.assets?.find(asset => (asset.mediaId || asset.id) === photo.id)
+    : null;
+  const shortPhotoAsset = shopAssetFor(shortPhoto);
+  const halloweenPhoto = type === "p" && /haunted halloween ball/i.test(data.eventName || '')
+    ? data.media.find(photo => photo.mediaType !== 'VIDEO') : null;
+  const halloweenAsset = shopAssetFor(halloweenPhoto);
+  const halloweenCanShop = Boolean(keepsakesView?.eventShopLive && halloweenAsset);
+  async function openCoreShop(photo, asset, productKey) {
+    const assetId = asset?.id;
     setOpeningShop(true);
     setPhotoNotice('');
     try {
       const access = await photoRequest('link', {type, token});
       const collection = await photoRequest('collection', null, access.token);
-      const chosen = collection.assets.find(asset => asset.id === selectedAsset?.id || asset.id === selected?.id);
+      const chosen = collection.assets.find(asset => asset.id === assetId || asset.id === photo?.id);
       if (!chosen) throw Error('This photo is unavailable for keepsakes.');
       const transfer = await photoRequest('handoff', {target: 'SHOP', selected: [chosen.id]}, access.token);
       const {shop} = lolaOrigins(import.meta.env.VITE_APP_ENV);
-      window.location.assign(shop + '/shop/transfer#code=' + encodeURIComponent(transfer.code));
+      const handoff = new URLSearchParams({code:transfer.code});
+      if (productKey) handoff.set('keepsake',productKey);
+      window.location.assign(shop + '/shop/transfer#' + handoff.toString());
     } catch (error) {
       setPhotoNotice(error.message);
       setOpeningShop(false);
@@ -290,15 +278,52 @@ function PublicGalleryContent() {
   };
   return (
     <main
-      className={`customer-gallery ${data.type === "PERSON" ? "personal" : "album"}${fullAlbum ? " lola-full-gallery" : ""}`}
+      className={`customer-gallery ${data.type === "PERSON" ? "personal" : "album"}${fullAlbum ? " lola-full-gallery" : ""}${halloweenPhoto ? " halloween-keepsake-landing" : ""}`}
     >
-      {fullAlbum ? <>
+      {halloweenPhoto ? <section className="halloween-keepsake-hero">
+        <header className="halloween-keepsake-header">
+          <span className="halloween-keepsake-brand">THE LOLA BOOTH</span>
+          <span><LockKeyhole size={15} aria-hidden="true"/> Private gallery</span>
+        </header>
+        <div className="halloween-keepsake-intro">
+          <h1>Make the night a keepsake.</h1>
+          <p>Turn your Halloween Ball photo into something to keep, gift, or mail.</p>
+        </div>
+        <button type="button" className="halloween-keepsake-photo" aria-label="Open your Halloween Ball photo"
+          onClick={() => setActive(data.media.indexOf(halloweenPhoto))}>
+          <img crossOrigin="anonymous" src={mediaUrl(halloweenPhoto.url)} alt="Your Haunted Halloween Ball photo" fetchPriority="high"/>
+        </button>
+        <div className="halloween-keepsake-actions">
+          {halloweenCanShop && <button className="halloween-keepsake-cta" type="button" disabled={openingShop}
+            onClick={() => openCoreShop(halloweenPhoto,halloweenAsset)}>
+            {openingShop ? 'Opening shop…' : 'Shop gifts & postcards'}
+          </button>}
+          {data.allowDownload && <button className="halloween-keepsake-download" type="button"
+            onClick={() => download(halloweenPhoto.id)}>Download my photo</button>}
+          {!data.allowDownload && data.allowZip && <a className="halloween-keepsake-download"
+            href={`${API}/gallery${access}/zip`}>Download my photo</a>}
+        </div>
+        {halloweenCanShop && <section className="halloween-keepsake-products" aria-labelledby="halloween-keepsake-options">
+          <h2 id="halloween-keepsake-options">Find your keepsake</h2>
+          <div>
+            {halloweenProducts.map(({key,label,image,matches}) => {
+              const product = keepsakesView.products?.find(item => item.available && matches.test(item.title));
+              const artwork = approvedKeepsakeAsset(image);
+              return product && artwork && <button key={key} type="button" disabled={openingShop}
+                onClick={() => openCoreShop(halloweenPhoto,halloweenAsset,key)}>
+                <img src={artwork.src} srcSet={artwork.srcSet} sizes="(max-width: 600px) 30vw, 180px" alt="" loading="lazy"/>
+                <strong>{label}</strong>
+                {Number.isInteger(product.retailCents) && <span>{dollars.format(product.retailCents/100)}</span>}
+              </button>;
+            })}
+          </div>
+        </section>}
+      </section> : fullAlbum ? <>
         <header className="lola-full-gallery-header">
           <div><span><LockKeyhole size={14}/> Private gallery</span><h1>{data.title}</h1>
           <p>{[data.eventDate&&formatDateOnly(data.eventDate),`${data.media.length} ${data.media.length===1?'capture':'captures'}`].filter(Boolean).join(' · ')}</p></div>
           {data.allowZip&&<a className="secondary-action" href={`${API}/gallery${access}/zip`}><Download size={16}/> Download all</a>}
         </header>
-        {data.media.some(item=>item.mediaType!=='VIDEO')&&<GalleryBookOffers onOrder={openGalleryBook} disabled={bookBusy}/>}
         <div className="lola-album-filter" aria-label="Filter gallery photos">
           <button aria-pressed={!favoritesOnly} onClick={()=>setFavoritesOnly(false)}>All photos</button>
           <button aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(true)}>Favorites</button>
@@ -330,6 +355,12 @@ function PublicGalleryContent() {
       </section>
       <div className="gallery-toolbar">
         <span>{data.media.length} moments</span>
+        {keepsakesView?.eventShopLive && shortPhotoAsset && (
+          <button className="secondary-action" type="button" disabled={openingShop}
+            onClick={() => openCoreShop(shortPhoto, shortPhotoAsset)}>
+            <ShoppingCart size={16}/> {openingShop ? 'Opening shop…' : 'Shop gifts & postcards'}
+          </button>
+        )}
         {data.allowZip && (
           <a className="secondary-action" href={`${API}/gallery${access}/zip`}>
             <Download size={16} />
@@ -338,27 +369,14 @@ function PublicGalleryContent() {
         )}
       </div>
       </>}
-      {bookAccess&&<dialog ref={bookDialog} className="gallery-book-verification" aria-labelledby="gallery-book-verification-title" onCancel={event=>{event.preventDefault();closeBookAccess();}}>
-        <h2 id="gallery-book-verification-title">Verify your email</h2>
-        {bookAccess.challenge?<p>Enter the six-digit code sent to the email address on your booking.</p>:bookBusy?<p role="status">Checking your access…</p>:null}
-        {bookError&&<p role="alert">{bookError}</p>}
-        {bookAccess.challenge&&<form onSubmit={event=>{event.preventDefault();galleryBookRequest(bookAccess.kind,bookAccess.challenge);}}>
-          <label>Verification code<input value={bookCode} onChange={event=>setBookCode(event.target.value.replace(/[^0-9]/g,'').slice(0,6))}
-            inputMode="numeric" autoComplete="one-time-code" maxLength={6} required /></label>
-          <button type="submit" disabled={bookBusy||bookCode.length!==6}>Verify and continue</button>
-        </form>}
-        {!bookBusy&&<div className="gallery-book-verification-actions">
-         <button type="button" onClick={()=>galleryBookRequest(bookAccess.kind)}>Send a new code</button>
-         <button type="button" onClick={closeBookAccess}>Cancel</button>
-        </div>}
-      </dialog>}
       {error && (
         <p role="alert" className="form-error">
           {error}
         </p>
       )}
-      <section className="customer-photo-grid" aria-label="Photos">
-        {data.media.map((photo, index) => (!fullAlbum||!favoritesOnly||favorites.has(photo.id))&& (
+      {type === "p" && !selected && photoNotice && <p role="status" className="kg-photo-notice">{photoNotice}</p>}
+      {(!halloweenPhoto || data.media.length > 1) && <section className="customer-photo-grid" aria-label="Photos">
+        {data.media.map((photo, index) => photo.id !== halloweenPhoto?.id && (!fullAlbum||!favoritesOnly||favorites.has(photo.id))&& (
           <article key={photo.id}>
             <button
               className="photo-open"
@@ -379,6 +397,12 @@ function PublicGalleryContent() {
               )}
             </button>
             <div className="photo-actions">
+              {type === "p" && !shortPhoto && keepsakesView?.eventShopLive && shopAssetFor(photo) && (
+                <button type="button" aria-label={`Shop gifts & postcards from photo ${index + 1}`}
+                  disabled={openingShop} onClick={() => openCoreShop(photo, shopAssetFor(photo))}>
+                  <ShoppingCart size={18}/> Shop this photo
+                </button>
+              )}
               <button
                 aria-label={`Favorite photo ${index + 1}`}
                 aria-pressed={favorites.has(photo.id)}
@@ -400,14 +424,14 @@ function PublicGalleryContent() {
             </div>
           </article>
         ))}
-      </section>
+      </section>}
       {!data.media.length && (
         <div className="gallery-empty">
           <h2>Your moments are on their way.</h2>
           <p>Your host will add approved photos here.</p>
         </div>
       )}
-      <div className="gallery-footer"><button onClick={load}>Refresh gallery</button></div>
+      {!halloweenPhoto && <div className="gallery-footer"><button onClick={load}>Refresh gallery</button></div>}
       {selected && (
         <div
           className={`gallery-lightbox ${keepsakesEnabled ? "keepsakes-lightbox" : ""}`}
@@ -451,7 +475,7 @@ function PublicGalleryContent() {
               {photoNotice && <p className="kg-photo-notice" role="status">{photoNotice}</p>}{error && <p className="kg-photo-notice" role="alert">{error}</p>}
               </aside><section className="kg-collection" aria-label="Personalized keepsakes"><h2>Create your keepsake</h2><p>PERSONALIZED PRODUCTS FEATURING YOUR PHOTO</p><div className="kg-product-grid">{keepsakesProducts.map(product => <article className="kg-product-tile" key={product.id}><ProductPreview product={product} asset={{url:mediaUrl(selected.url),label:selected.filename||"Your photo"}} variant={product.variants?.[0]} compact/><div><strong>{product.title}</strong><small>{keepsakeDescription(product.category)}</small>{Number.isInteger(product.retailCents)&&<strong className="kg-price">{new Intl.NumberFormat("en-US",{style:"currency",currency:product.currency||"USD"}).format(product.retailCents/100)}</strong>}<Link className="kg-view-options" to={shopPath(product)} aria-label={`Customize ${product.title}`}>View options</Link></div></article>)}</div>
               {!keepsakesProducts.some(product=>String(product.category).toLowerCase()==='postcard') && <div className="kg-postcard-pending"><strong>Send a Postcard</strong><small>Create a personalized postcard using your photo and a note for your loved ones</small></div>}
-              <button className="kg-all-products" onClick={openCoreShop} disabled={openingShop}><ShoppingCart size={22}/>{openingShop ? "Opening shop…" : "Turn This Photo Into a Keepsake"}</button>
+              <button className="kg-all-products" onClick={() => openCoreShop(selected, selectedAsset)} disabled={openingShop}><ShoppingCart size={22}/>{openingShop ? "Opening shop…" : "Turn This Photo Into a Keepsake"}</button>
               {keepsakesProducts.length > 0 && <><Link className="kg-all-products" to={shopPath()}><ShoppingCart size={22}/> See All Photo Products</Link><p className="kg-preview-note">Product previews use your selected photo. Review the final layout in the shop.</p></>}
             </section>
           </> : <>
@@ -486,7 +510,7 @@ function PublicGalleryContent() {
             </span>
             <div>
               {keepsakesView?.eventShopLive && selectedAsset && selected.mediaType !== 'VIDEO' &&
-                <button type="button" onClick={openCoreShop} disabled={openingShop}>
+                <button type="button" onClick={() => openCoreShop(selected, selectedAsset)} disabled={openingShop}>
                   <ShoppingCart size={18}/> {openingShop ? "Opening shop…" : "Shop this photo"}
                 </button>}
               {type==='photo'&&<button onClick={copyPhoto}>Copy Photo Link</button>}

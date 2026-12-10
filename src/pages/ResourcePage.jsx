@@ -205,7 +205,6 @@ export default function ResourcePage({ title, endpoint, columns, phase, rowHref,
         {fields.length > 0 && <button className="primary-action" onClick={openCreate}>New {title.replace(/s$/, "")}</button>}
       </div>
       {isCatalog && <nav className="catalog-section-tabs" aria-label="Catalog sections">{[["experiences","Experiences"],["packages","Packages"],["addons","Add-ons"]].map(([path,label])=><Link key={path} to={`/content/${path}`} className={endpoint===`/${path}`?"active":""}>{label}</Link>)}</nav>}
-      {endpoint==="/packages"&&<p>Updated package hours and inclusions apply to new proposals after you <Link to="/content/pricing">publish the pricing catalog</Link>. Saved proposals keep their agreed terms.</p>}
       {(error || notice) && <div className={error ? "toast error" : "toast"}>{error || notice}</div>}
       {(endpoint==="/tasks"||isCatalog)&&<RecordMetrics module={isCatalog?"Content":"Tasks"} rows={rows}/>}
       <div className="toolbar">

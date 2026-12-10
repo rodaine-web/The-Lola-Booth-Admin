@@ -11,3 +11,15 @@ test('staging shop resolves to the store and can never authorize production or A
  assert.ok(v.redirects.some(r=>r.source==='/'&&r.destination==='/shop'&&r.has?.some(h=>h.type==='host'&&h.value==='stagingshop.thelolabooth.com')));
  assert.ok(v.headers.some(r=>r.has?.some(h=>h.value==='stagingshop.thelolabooth.com')&&r.headers.some(h=>h.key==='X-Robots-Tag'&&h.value.includes('noindex'))));
 });
+
+test('short private links preserve the original personal gallery token',async()=>{
+ const config=JSON.parse(await fs.readFile(new URL('../vercel.json',import.meta.url),'utf8'));
+ const source='/p/:token([A-Za-z0-9_-]{43})';
+ const rule=config.headers.find(rule=>rule.source===source);
+ assert.deepEqual(rule.has,[{type:'host',value:'gallery\\.thelolabooth\\.com'}]);
+ assert.equal(config.redirects.some(rule=>rule.source===source),false);
+ const app=await fs.readFile(new URL('../src/App.jsx',import.meta.url),'utf8');
+ assert.ok(app.includes('path="/p/:token" element={<PublicGallery accessType="p"/>}'));
+ const headers=rule.headers;
+ assert.ok(headers.some(header=>header.key==='Cache-Control'&&header.value.includes('no-store')));
+});

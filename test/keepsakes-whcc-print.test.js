@@ -12,7 +12,7 @@ test('WHCC metal and acrylic use verified mappings and quote exact quantities be
   calls.push({url, ...init, body: JSON.parse(init.body)});
   const data = url.endsWith('configured-products') ? {items:[{configuredProductId:'configured-1'}]} :
    url.endsWith('calculate') ? {
-    items:[{configuredProductId:'configured-1',quantity:2,isValidForOrder:true}],
+    items:[{configuredProductId:'configured-1',productId:'metal-print',quantity:2,isValidForOrder:true}],
     validation:{isValidForSubmit:true},
     totalPrice:{subtotals:{shipping:{value:10.25,code:'USD'}}},
    } : {id:'submitted-1'};
@@ -24,7 +24,8 @@ test('WHCC metal and acrylic use verified mappings and quote exact quantities be
  assert.equal(calls[0].body.configuredProducts[0].selections.display_options,'metal_easel_back');
  assert.equal(calls[1].body.configuredProducts[0].selections.surface,'1in_acrylic_block');
  const address=whccPrintAddress({country:'US',address1:'100 Example St',address2:'Unit 2',state:'IL',zip:'60601',city:'Chicago',name:'QA'});
- const {payload,shippingCents}=await prepareWhccPrintSubmission('configured-1',2,address,{request});
+ const {payload,shippingCents}=await prepareWhccPrintSubmission('configured-1',2,address,{request,productKey:'metal-print'});
+ await assert.rejects(prepareWhccPrintSubmission('configured-1',2,address,{request,productKey:'premium-acrylic'}),{code:'WHCC_QUOTE_PRODUCT_MISMATCH'});
  assert.equal(shippingCents,1025);
  assert.equal(payload.shipping.address.addr2,'Unit 2');
  await assert.rejects(prepareWhccPrintSubmission('configured-1',1,address,{request}),{code:'WHCC_QUOTE_ITEM_MISMATCH'});
