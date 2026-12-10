@@ -9,10 +9,16 @@ test('WHCC metal and acrylic use verified mappings and quote exact quantities be
  process.env.APP_ENV = "staging";
  const calls = [];
  const request = async (url, init) => {
-  calls.push({url, ...init, body: JSON.parse(init.body)});
-  const data = url.endsWith('configured-products') ? {items:[{configuredProductId:'configured-1'}]} :
+  const body = init.body ? JSON.parse(init.body) : null;
+  calls.push({url, ...init, body});
+  if (init.method === 'GET') {
+   assert.equal(new URL(url).searchParams.get('ids'),'configured-1');
+   return {ok:true,json:async()=>({items:[{configuredProductId:'configured-1',status:'ready'}]})};
+  }
+  const data = url.endsWith('configured-products') ? {items:[{configuredProductId:'configured-1',
+   productId:body.configuredProducts[0].productId==='metal-print'?'opaque-metal':'opaque-acrylic'}]} :
    url.endsWith('calculate') ? {
-    items:[{configuredProductId:'configured-1',productId:'metal-print',quantity:2,isValidForOrder:true}],
+    items:[{configuredProductId:'configured-1',productId:'opaque-metal',quantity:2,isValidForOrder:true}],
     validation:{isValidForSubmit:true},
     totalPrice:{subtotals:{shipping:{value:10.25,code:'USD'}}},
    } : {id:'submitted-1'};
