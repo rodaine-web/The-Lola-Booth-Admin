@@ -160,7 +160,7 @@ test('Keepsakes isolates photo sessions, protects included originals, and fulfil
     const unrelated = await upload(album, 'unrelated-guest.jpeg');
     const key = await gallery.createGalleryKey(album.id, 'ALBUM', null, null, admin);
     await query("UPDATE gallery_albums SET status='PUBLISHED',expires_at=now()+interval '1 year' WHERE id=ANY($1::uuid[])", [[album.id, otherAlbum.id]]);
-    assert.deepEqual(await shop.keepsakesSettings(album.id), { enabled: false, brandedMerchandise: false, originalSales: false, productIds: [], returnAddress: null });
+    assert.deepEqual(await shop.keepsakesSettings(album.id), { enabled: false, brandedMerchandise: false, originalSales: false, manualUnbrandedEdits: false, productIds: [], returnAddress: null });
     await assert.rejects(manager.keepsakesAlbumAdmin(album.id, stranger), { code: 'FORBIDDEN' });
 
     // The only expansion permitted by a single-photo capability is an explicitly
